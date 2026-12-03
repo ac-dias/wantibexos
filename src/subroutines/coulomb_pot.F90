@@ -1065,6 +1065,247 @@ real(kind=8) function v2dtpv_cell(ngrid,rlat,ediel,bare)
 end function v2dtpv_cell
 
 
+subroutine v2dtpvl(kpt1,kpt2,ediel,ngrid,rlat,tolr,w)
+
+	! Layer-resolved V2DTPV (TPV_LAYERS = 2): the screened direct interaction of a charge pair on the same layer, w(1), and on
+	! the two layers, w(2), of two identical sheets (tpv_layer_g of dielectric_models; TPV_THICKNESS = thickness of one sheet,
+	! TPV_LAYERSEP their distance), with the normalisation of v2dtpv (per unit area, cell-averaged at q = 0 and, with
+	! TPV_CELLAVG, over the k-grid cell around every q). Not for the bare (exchange) interaction.
+
+	use dielectric_models, only: tpv_layer_g
+	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,tpv_layersep
+
+	implicit none
+
+	real,parameter :: cic=-(0.0904756)*10**3
+	real,dimension(3) :: kpt1,kpt2
+	real,dimension(3,3) :: rlat
+	integer,dimension(3) :: ngrid
+	real,dimension(3) :: ediel
+	real :: tolr
+	real,dimension(2),intent(out) :: w
+
+	real :: modk,vc,vbz,gi,gx
+	real(kind=8),dimension(2) :: cellv,nearv
+	logical,save :: cache_valid=.false.
+	integer,dimension(3),save :: cached_ngrid=(/0,0,0/)
+	real,dimension(3,3),save :: cached_rlat=0.0
+	real,dimension(8),save :: cached_par=0.0
+	real,dimension(2),save :: cached_value=0.0
+	real,dimension(8) :: par
+
+	call modvec(kpt1,kpt2,modk)
+	call vcell2D(rlat,vc)
+	vbz=1.0/((ngrid(1)*ngrid(2)*ngrid(3))*vc)
+	if (modk .lt. tolr) then
+		par=(/tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,ediel(1),ediel(3),tpv_layersep/)
+		!$omp critical (v2dtpvl_cache)
+		if ((.not. cache_valid) .or. any(cached_ngrid .ne. ngrid) .or. &
+		    any(cached_rlat .ne. rlat) .or. any(cached_par .ne. par)) then
+			call v2dtpvl_cell(ngrid,rlat,ediel,cellv)
+			cached_value=real(cellv)
+			cached_ngrid=ngrid
+			cached_rlat=rlat
+			cached_par=par
+			cache_valid=.true.
+		end if
+		w=vbz*cic*cached_value
+		!$omp end critical (v2dtpvl_cache)
+	else if (tpv_cellavg) then
+		call v2dtpvl_near(kpt1-kpt2,ngrid,rlat,ediel,nearv)
+		w=vbz*cic*real(nearv)
+	else
+		call tpv_layer_g(modk,tpv_thickness,tpv_layersep,tpv_kappa,tpv_qtf,tpv_hwp,ediel(1),ediel(3),tpv_alpha,gi,gx)
+		w(1)=vbz*cic*gi/modk
+		w(2)=vbz*cic*gx/modk
+	end if
+
+end subroutine v2dtpvl
+
+
+subroutine v2dtpvl_near(qv,ngrid,rlat,ediel,res)
+
+	! q W_intra/inter of tpv_layer_g, divided by |q|, averaged over the k-grid cell centred at q: v2dtpv_near for the two
+	! layer-resolved interactions (Gauss-Legendre 8 x 8 up to 3.5 cells from the centre, 4 x 4 up to 10.5, point value beyond)
+
+	use dielectric_models, only: tpv_layer_g
+	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_layersep
+
+	implicit none
+
+	real,dimension(3),intent(in) :: qv
+	integer,dimension(3),intent(in) :: ngrid
+	real,dimension(3,3),intent(in) :: rlat
+	real,dimension(3),intent(in) :: ediel
+	real(kind=8),dimension(2),intent(out) :: res
+	real(kind=8),parameter,dimension(8) :: x8=(/ &
+		-0.9602898564975363d0,-0.7966664774136267d0,-0.5255324099163290d0,-0.1834346424956498d0, &
+		 0.1834346424956498d0, 0.5255324099163290d0, 0.7966664774136267d0, 0.9602898564975363d0 /)
+	real(kind=8),parameter,dimension(8) :: w8=(/ &
+		0.1012285362903763d0,0.2223810344533745d0,0.3137066458778873d0,0.3626837833783620d0, &
+		0.3626837833783620d0,0.3137066458778873d0,0.2223810344533745d0,0.1012285362903763d0 /)
+	real(kind=8),parameter,dimension(4) :: x4=(/ &
+		-0.8611363115940526d0,-0.3399810435848563d0,0.3399810435848563d0,0.8611363115940526d0 /)
+	real(kind=8),parameter,dimension(4) :: w4=(/ &
+		0.3478548451374538d0,0.6521451548625461d0,0.6521451548625461d0,0.3478548451374538d0 /)
+	real(kind=8),parameter :: pi=acos(-1.0d0)
+	real(kind=8),dimension(3) :: a1,a2,a3,cross23,cross31,b1,b2,dq1,dq2,qq,q0
+	real(kind=8),dimension(8) :: xg,wg
+	real(kind=8) :: volume,g11,g22,g12,det,c1,c2,cell,u,v,wt,qn
+	real(kind=8),dimension(2) :: acc
+	real :: gi,gx
+	integer :: npts,i,j
+
+	q0=dble(qv)
+	a1=dble(rlat(1,:))
+	a2=dble(rlat(2,:))
+	a3=dble(rlat(3,:))
+	cross23(1)=a2(2)*a3(3)-a2(3)*a3(2)
+	cross23(2)=a2(3)*a3(1)-a2(1)*a3(3)
+	cross23(3)=a2(1)*a3(2)-a2(2)*a3(1)
+	volume=a1(1)*cross23(1)+a1(2)*cross23(2)+a1(3)*cross23(3)
+	cross31(1)=a3(2)*a1(3)-a3(3)*a1(2)
+	cross31(2)=a3(3)*a1(1)-a3(1)*a1(3)
+	cross31(3)=a3(1)*a1(2)-a3(2)*a1(1)
+	b1=(2.0d0*pi/volume)*cross23
+	b2=(2.0d0*pi/volume)*cross31
+	dq1=b1/dble(ngrid(1))
+	dq2=b2/dble(ngrid(2))
+
+	g11=dot_product(dq1,dq1)
+	g22=dot_product(dq2,dq2)
+	g12=dot_product(dq1,dq2)
+	det=g11*g22-g12*g12
+	c1=(dot_product(q0,dq1)*g22-dot_product(q0,dq2)*g12)/det
+	c2=(dot_product(q0,dq2)*g11-dot_product(q0,dq1)*g12)/det
+	cell=max(abs(c1),abs(c2))
+
+	if (cell .le. 3.5d0) then
+		npts=8
+		xg=x8
+		wg=w8
+	else if (cell .le. 10.5d0) then
+		npts=4
+		xg(1:4)=x4
+		wg(1:4)=w4
+	else
+		qn=sqrt(dot_product(q0,q0))
+		call tpv_layer_g(real(qn),tpv_thickness,tpv_layersep,tpv_kappa,tpv_qtf,tpv_hwp,ediel(1),ediel(3),tpv_alpha,gi,gx)
+		res(1)=dble(gi)/qn
+		res(2)=dble(gx)/qn
+		return
+	end if
+
+	acc=0.0d0
+	do i=1,npts
+		u=0.5d0*xg(i)
+		do j=1,npts
+			v=0.5d0*xg(j)
+			wt=0.25d0*wg(i)*wg(j)
+			qq=q0+u*dq1+v*dq2
+			qn=sqrt(dot_product(qq,qq))
+			call tpv_layer_g(real(qn),tpv_thickness,tpv_layersep,tpv_kappa,tpv_qtf,tpv_hwp,ediel(1),ediel(3),tpv_alpha,gi,gx)
+			acc(1)=acc(1)+wt*dble(gi)/qn
+			acc(2)=acc(2)+wt*dble(gx)/qn
+		end do
+	end do
+	res=acc
+
+end subroutine v2dtpvl_near
+
+
+subroutine v2dtpvl_cell(ngrid,rlat,ediel,res)
+
+	! the cell around q = 0 of v2dtpv_cell for the two layer-resolved interactions: four triangles from the origin,
+	! Gauss-Legendre in the radial fraction s and along the edge t; the Jacobian s cancels the 1/|q|
+
+	use dielectric_models, only: tpv_layer_g
+	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_layersep
+
+	implicit none
+
+	integer,dimension(3),intent(in) :: ngrid
+	real,dimension(3,3),intent(in) :: rlat
+	real,dimension(3),intent(in) :: ediel
+	real(kind=8),dimension(2),intent(out) :: res
+	integer,parameter :: nq=16
+	real(kind=8),parameter,dimension(nq) :: xg=(/ &
+		-0.989400934991650d0,-0.944575023073233d0,-0.865631202387832d0, &
+		-0.755404408355003d0,-0.617876244402644d0,-0.458016777657227d0, &
+		-0.281603550779259d0,-0.095012509837637d0, 0.095012509837637d0, &
+		 0.281603550779259d0, 0.458016777657227d0, 0.617876244402644d0, &
+		 0.755404408355003d0, 0.865631202387832d0, 0.944575023073233d0, &
+		 0.989400934991650d0 /)
+	real(kind=8),parameter,dimension(nq) :: wg=(/ &
+		0.027152459411754d0,0.062253523938648d0,0.095158511682493d0, &
+		0.124628971255534d0,0.149595988816577d0,0.169156519395003d0, &
+		0.182603415044924d0,0.189450610455069d0,0.189450610455069d0, &
+		0.182603415044924d0,0.169156519395003d0,0.149595988816577d0, &
+		0.124628971255534d0,0.095158511682493d0,0.062253523938648d0, &
+		0.027152459411754d0 /)
+	real(kind=8),parameter :: pi=acos(-1.0d0)
+	real(kind=8),dimension(3) :: a1,a2,a3,cross23,cross31
+	real(kind=8),dimension(3) :: b1,b2,dq1,dq2
+	real(kind=8),dimension(3,4) :: vertex
+	real(kind=8),dimension(3) :: va,vb,crossab,direction,qvec
+	real(kind=8) :: volume,cell_area,jacobian,s,t,ws,wt,qnorm,dn
+	real(kind=8),dimension(2) :: integral
+	real :: gi,gx
+	integer :: itri,inext,i,j
+
+	a1=dble(rlat(1,:))
+	a2=dble(rlat(2,:))
+	a3=dble(rlat(3,:))
+	cross23(1)=a2(2)*a3(3)-a2(3)*a3(2)
+	cross23(2)=a2(3)*a3(1)-a2(1)*a3(3)
+	cross23(3)=a2(1)*a3(2)-a2(2)*a3(1)
+	volume=a1(1)*cross23(1)+a1(2)*cross23(2)+a1(3)*cross23(3)
+	cross31(1)=a3(2)*a1(3)-a3(3)*a1(2)
+	cross31(2)=a3(3)*a1(1)-a3(1)*a1(3)
+	cross31(3)=a3(1)*a1(2)-a3(2)*a1(1)
+	b1=(2.0d0*pi/volume)*cross23
+	b2=(2.0d0*pi/volume)*cross31
+	dq1=b1/dble(ngrid(1))
+	dq2=b2/dble(ngrid(2))
+	vertex(:,1)= 0.5d0*(dq1+dq2)
+	vertex(:,2)= 0.5d0*(-dq1+dq2)
+	vertex(:,3)=-0.5d0*(dq1+dq2)
+	vertex(:,4)= 0.5d0*(dq1-dq2)
+	crossab(1)=dq1(2)*dq2(3)-dq1(3)*dq2(2)
+	crossab(2)=dq1(3)*dq2(1)-dq1(1)*dq2(3)
+	crossab(3)=dq1(1)*dq2(2)-dq1(2)*dq2(1)
+	cell_area=sqrt(sum(crossab*crossab))
+	integral=0.0d0
+	do itri=1,4
+		inext=mod(itri,4)+1
+		va=vertex(:,itri)
+		vb=vertex(:,inext)
+		crossab(1)=va(2)*vb(3)-va(3)*vb(2)
+		crossab(2)=va(3)*vb(1)-va(1)*vb(3)
+		crossab(3)=va(1)*vb(2)-va(2)*vb(1)
+		jacobian=sqrt(sum(crossab*crossab))
+		do i=1,nq
+			s=0.5d0*(xg(i)+1.0d0)
+			ws=0.5d0*wg(i)
+			do j=1,nq
+				t=0.5d0*(xg(j)+1.0d0)
+				wt=0.5d0*wg(j)
+				direction=(1.0d0-t)*va+t*vb
+				qvec=s*direction
+				qnorm=sqrt(sum(qvec*qvec))
+				dn=sqrt(sum(direction*direction))
+				call tpv_layer_g(real(qnorm),tpv_thickness,tpv_layersep,tpv_kappa,tpv_qtf,tpv_hwp,ediel(1),ediel(3), &
+				                 tpv_alpha,gi,gx)
+				integral(1)=integral(1)+ws*wt*jacobian*dble(gi)/dn
+				integral(2)=integral(2)+ws*wt*jacobian*dble(gx)/dn
+			end do
+		end do
+	end do
+	res=integral/cell_area
+
+end subroutine v2dtpvl_cell
+
+
 !potencial 0D truncado (DOI: 10.1103/PhysRevB.73.205119)
 
 function v0dt(kpt1,kpt2,ngrid,rlat,tolr)

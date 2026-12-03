@@ -822,10 +822,11 @@ is, for every Q of the path or grid; only its direct Q are read on the q path. O
 vertex moves from k2 to k2+Q, and as it is periodic in k, Q and Q+G give the same excitons. The checks are those of
 the Q=0 BSE (the BSE mesh divides the mesh of the file, every q of the mesh is in it), and the log gives the largest
 deviation from the identity of the overlaps of the BSE bands at k and at k+Q computed from F(R; 0), over the Q
-computed in the run. `BSE_FF_EXCHANGE` and `BSE_FF_ECUT` are not applied on the q path: the exchange term of the
-exciton momentum Q+G has no form factors in the file (its Q is not on the mesh), so it keeps the centre phases of Q
-(the Wannier centres of `BSE_CENTER_FILE` for `DFT=W`, the orbital centres of `basis_set-*` for `DFT=S`), and the
-log says so. With `BSE_FF= F` the q path is as before, to the last bit. `BSE_QFOLD` > 1 is not supported on the
+computed in the run. The exchange term of the exciton momentum Q+G has no form factors in the file of the mesh (its
+Q is not on the mesh): with `BSE_FF_EXCHANGE= F` (default) it keeps the centre phases of Q (the Wannier centres of
+`BSE_CENTER_FILE` for `DFT=W`, the orbital centres of `basis_set-*` for `DFT=S`), and with `BSE_FF_EXCHANGE= T` it
+takes the form factors of Q+G, with the local fields, from one extra file per Q of the path or grid (below). With
+`BSE_FF= F` the q path is as before, to the last bit. `BSE_QFOLD` > 1 is not supported on the
 q path. Monolayer h-BN (DZP basis, 36x36 file, 12x12 mesh, 2+2 bands, `V2DTPV`): with form factors the q path at
 Q = Gamma gives the levels of the Q=0 BSE with `BSE_FF` (no exchange at Q = 0) to 9e-5 eV on all 576 states, while
 the point-centre kernel differs from it by 35 meV for the lowest one; the lowest exciton goes up by 25 to 38 meV
@@ -839,6 +840,47 @@ runs the two-orbital model of `tests/test_nonorth_optics_app.py` with a form-fac
 midpoint form S(R) exp[iQ.(t_m+t_n+R)/2]): Q = Gamma of the q path against the Q=0 BSE with `BSE_FF`, Q against Q+b1
 and Q-b2, `BSE_FF` against the point-centre kernel at Q != 0, `BSE_FF= F` against an older executable (byte for byte)
 and two ranks against one.
+`make -j1 test-bse-ff-exlay` (`tests/test_bse_ff_exlay.F90`) tests the two extensions below with the same kind of
+synthetic file: `ff_exchange_setup_q` (U(G,T) against the sums over G and R written out, with and without `BSE_FF_ECUT`, and
+a file of another Q refused), `ff_adopt_exchange` and the matrix element with the exchange term (which replaces the
+centre-phase exchange), the layer parts of the vertices (`ff_set_layers`, `ff_direct_vertices_kql`, `ff_direct_vertices_l`)
+against sums over R, `v2dtpvl` against `tpv_layer_g`, and the layered matrix element of `matrizelbsekq` (pairs, images, Q,
+the diagonal element, with and without `TPV_CELLAVG`; `TPV_LAYERS= 3` against `TPV_LAYERS= 1`).
+
+*Exchange term with local fields at Q != 0 (`BSE_FF_EXCHANGE= T` on the q path, zero temperature).* As at Q=0 the
+exchange term is `spinf sum_G v(Q+G) rho_vck(Q+G) rho_v'c'k'(Q+G)^*`, `rho_vck(Q+G) = <c k+Q| exp(i(Q+G).r) |v k>`, with
+the truncated Coulomb interaction of the Q=0 term (half the cell height for `SYSDIM= "2D"`, `BSE_FF_ECUT`), the spin
+factor 2 for `NP`, and, now that Q is not zero, the G=0 term included (the long-range part of the exchange, which the
+Q=0 BSE leaves out to get the macroscopic dielectric function). It needs F_mn(R; Q+G) for every G, which depends on Q:
+`utils/ff_qpath.py FDF OUTPREFIX QFILE [--ecut E] [--first N --last M] [--skip-existing]` writes one file per Q of the
+`KPATH_BSE` file QFILE (path or `GRID` format, in the order of the q loop of `wtb.x`), `OUTPREFIX.x<8-digit index of the
+Q>`, in the layout of `utils/wtb_formfactor.py` with no direct Q; OUTPREFIX is the `BSE_FF_FILE` of the run. The files are
+independent, so ranges of Q can be generated in parallel (`--first`, `--last`), and they are large (about 0.35 GB per Q for the h-BN
+bilayer at 100 eV), so delete them after the run. The run reads the file of each Q, builds
+U(G,T) of the transitions of that Q (`ff_exchange_setup_q`; it stops if the file is not for that Q) and the matrix
+elements add `ff_exchange_element`. The finite-temperature q path does not apply `BSE_FF_EXCHANGE`.
+
+*Layer-resolved direct term of a bilayer (`TPV_LAYERS= 2`, `V2DTPV`, `BSE_FF`).* One slab of thickness d screens a
+pair of charges alike whether they sit on the same layer or on two, so for a bilayer the excitons made of the two layers
+(interlayer, charge-transfer) come out far too low: for AA' h-BN with d = 6.5 A the lowest Q=0 state is a singlet of
+that kind 0.17 eV *below* the intralayer E_g doublet, where GW-BSE puts the interlayer states 0.5-0.75 eV above it.
+`TPV_LAYERS= 2` treats the bilayer as two identical sheets of thickness `TPV_THICKNESS` (the d of ONE layer, 3.2 A for
+h-BN) a distance s apart (`TPV_LAYERSEP`; default and `<= 0`: the distance of the mean z of the two halves of the orbital
+centres), screened by the random-phase combination of the sheet response chi = (1 - eps_TPV)/u, u = F(|q| d)/|q|, of the
+monolayer: with u_+- = u +- u_12, u_12 = exp(-|q| s) [sinh(|q| d/2) / (|q| d/2)]^2 / |q|, W_+- = u_+- / (1 + (eps_TPV - 1)
+u_+-/u), and the interaction of two charges on the same layer, W_intra = (W_+ + W_-)/2, or on the two, W_inter =
+(W_+ - W_-)/2 (`tpv_layer_g`, `v2dtpvl`, with the same cell averages as `V2DTPV`). Their mean is the single slab of
+thickness 2d + (s - d) to 0.5 % for h-BN, which is what the old calculation used; W_intra goes to the monolayer
+interaction at large q and W_inter dies as exp(-|q| s). The pair densities of the orbitals are split over the two
+layers (the orbitals, told apart by the z of their centres in `BSE_FF_FILE`, must split into two halves; the pair (m, n)
+counts half on the layer of m and half on that of n), `ff_direct_vertices_l` at Q=0 and `ff_direct_vertices_kql` on
+the q path, and the matrix element of the direct term is `sum_LL' W_LL' vc(L) vv(L')`, the diagonal ones included.
+The exchange term is not changed (the local-field G_z structure already resolves the layers). `TPV_LAYERS= 3` is a
+check: the same code with the layer-blind W of one slab, equal to `TPV_LAYERS= 1` to rounding. Needs `COULOMB_POT=
+V2DTPV` and `BSE_FF= T`; not with `BSE_REAL`, `BSE_QFOLD` > 1 or finite temperature. AA' bilayer h-BN, 24x24 mesh,
+0 % strain, 2+2 bands, scissor 2.44 eV: `TPV_LAYERS= 2` gives the dark E_g doublet at 5.232 eV, the bright E_u doublet 20
+meV above it, and the lowest interlayer states 0.71 eV above E_g (a layer-blind slab of 6.5 A: interlayer singlet 5.565,
+E_g 5.733, E_u 5.765 eV).
 
 Optical conductivity: units and scope
 ------------------------------------

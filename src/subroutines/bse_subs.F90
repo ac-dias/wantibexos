@@ -5,7 +5,7 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 	         use_center_grad,w90dat,centers,ffdat) !funcao para calcular o elemento de matriz da matriz bse
 
 	use bse_q_optics, only: rmn_data, rmn_bloch, center_phase_direct_vertices, center_phase_gradient_correction
-	use bse_formfactor, only: ff_data, ff_direct_vertices, ff_exchange_element
+	use bse_formfactor, only: ff_data, ff_direct_vertices, ff_exchange_element, ff_direct_vertices_l, ff_layer_contract
 	use bse_fastkernel, only: fk_active, fk_vertex, fk_slot, fk_qc_valid, fk_qc_nimg, fk_qc_k1, fk_qc_k2, fk_qc_ediel, &
 	                          fk_qc_tolr, fk_qc_coul, fk_qc_shift, fk_qc_wimg, fk_qc_w
 	use input_variables, only: bse_qfold
@@ -73,6 +73,9 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 	integer :: idiag
 
 	real :: vcoul1
+	logical :: layered
+	real,dimension(2) :: wl
+	complex,dimension(2) :: vcl,vvl
 
 	real :: vcoul,v2dk,v3diel,v3davg,v2dt,v2dtavg,v0dt,v2dt2
 	real :: v2dohono,v2drk,v1dt,v2d,v2diel,v2dlavg,v2davgtpv,v2dtpv
@@ -108,7 +111,18 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 
 	kpt2i=kpt2+gshift(:,img)
 
-	if (qhit) then
+	! TPV_LAYERS = 2 (3: debug), see matrizelbsekq: W of the pairs on the same layer (wl(1)) and on the two (wl(2))
+	layered = ffdat%direct .and. (ffdat%nlay .ge. 2)
+	if (layered) then
+		if (bse_qfold .gt. 1) stop 'TPV_LAYERS > 1 does not go with BSE_QFOLD > 1'
+		if (trim(coultype) .ne. "V2DTPV") stop 'TPV_LAYERS > 1 needs the Coulomb potential V2DTPV'
+		if (ffdat%nlay .eq. 3) then
+			wl=v2dtpv(kpt1,kpt2i,ediel,ngrid,rlat,tolr)
+		else
+			call v2dtpvl(kpt1,kpt2i,ediel,ngrid,rlat,tolr,wl)
+		end if
+		vcoul1=0.0
+	else if (qhit) then
 		vcoul1=fk_qc_w(img)
 	else
 	select case (coultype)
@@ -205,7 +219,15 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 
 	! same transition: <c|c> = <v|v> = 1 at q = 0; with BSE_QFOLD > 1 the other classes (q = -g != 0) go through the
 	! vertices below, which vanish for a crystal that has the unit-cell periodicity
-	if (est1(1) .eq. est2(1) .and. (bse_qfold .le. 1 .or. all(gshift(:,img) .eq. 0.0))) then
+	if (layered) then
+
+		! every pair of transitions, the diagonal ones too (the vertices at q = 0 sum over the layers to <c|c> <v|v> = 1)
+		call ff_direct_vertices_l(ffdat,kpt1-kpt2i,kpt2,est2(4),rlat, &
+			vbc1,vbc2,vbv1,vbv2,vcl,vvl)
+		melem=ff_layer_contract(wl,vcl,vvl)
+		if (est1(1) .eq. est2(1)) melem=melem+(ec1-ev1)
+
+	else if (est1(1) .eq. est2(1) .and. (bse_qfold .le. 1 .or. all(gshift(:,img) .eq. 0.0))) then
 
 
 		melem= (ec1-ev1) + vcoul1

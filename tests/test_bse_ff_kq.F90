@@ -29,7 +29,7 @@ program test_bse_ff_kq
 
 	real :: lat(3,3),ed(3),zero(3),rvec(1,3),centers(3,2),sk(2,2),temperature
 	real :: v2dlavg,fermidisteh
-	complex :: matrizelbse,matrizelbsekq,matrizelbsekqtemp
+	complex,external :: matrizelbse,matrizelbsekq,matrizelbsekqtemp
 	complex :: phase(2)
 	type(ff_data) :: ff,ffall
 	type(rmn_data) :: rmn

@@ -50,6 +50,9 @@ module bse_formfactor
 		integer :: ng=0                           ! exchange: the G used,
 		real :: gmax=0.0                          ! the largest hbar^2 G^2/2m (eV),
 		complex,allocatable :: u(:,:)             ! (ng,dimbse) sqrt(spinf v(G)) rho(G)
+		integer :: nlay=1                         ! 2 (TPV_LAYERS): the direct term resolves the two layers (3: debug, W of 1 slab)
+		real(8) :: laysep=0.0d0                   ! distance of the two layers (A), from the orbital centres
+		real,allocatable :: wl1(:,:)              ! (norb,norb) weight of the orbital pair (m,n) on layer 1: (d(l_m,1)+d(l_n,1))/2
 	end type ff_data
 
 	integer,save :: ff_count=0
@@ -67,6 +70,12 @@ module bse_formfactor
 	real,dimension(3),save :: bqk=huge(1.0)
 	!$omp threadprivate(bqcache,bqkey,bqk)
 
+	! TPV_LAYERS = 2: the layer-1 parts of the three caches above, with their own keys
+	complex,allocatable,save :: bcache1(:,:),bqcache1(:,:)
+	integer,dimension(3),save :: b1key=-1,b1qkey=-1
+	real,dimension(3),save :: b1qk=huge(1.0)
+	!$omp threadprivate(bcache1,bqcache1,b1key,b1qkey,b1qk)
+
 	public :: ff_read
 	public :: ff_destroy
 	public :: ff_setup_check
@@ -76,6 +85,12 @@ module bse_formfactor
 	public :: ff_direct_vertices
 	public :: ff_direct_vertices_kq
 	public :: ff_exchange_setup
+	public :: ff_exchange_setup_q
+	public :: ff_adopt_exchange
+	public :: ff_set_layers
+	public :: ff_direct_vertices_l
+	public :: ff_direct_vertices_kql
+	public :: ff_layer_contract
 	public :: ff_exchange_element
 
 contains
@@ -197,6 +212,9 @@ subroutine ff_destroy(ff)
 	if (allocated(ff%f)) deallocate(ff%f)
 	if (allocated(ff%qkey)) deallocate(ff%qkey)
 	if (allocated(ff%u)) deallocate(ff%u)
+	if (allocated(ff%wl1)) deallocate(ff%wl1)
+	ff%nlay=1
+	ff%laysep=0.0d0
 	ff%direct=.false.
 	ff%exchange=.false.
 	ff%id=0
@@ -449,23 +467,355 @@ end subroutine ff_direct_vertices_kq
 
 subroutine ff_bloch_sum(ff,iq,k,b)
 
-	! B(k; q) = sum_R exp(ik.R) F(R; q) of the iq-th Q of the file
+	! B(k; q) = sum_R exp(ik.R) F(R; q) of the iq-th Q of the file: one matrix-vector product of the
+	! (norb^2 x nR) block F(:,:,:,iq) with the phases (BLAS), not nR array operations
 
 	type(ff_data),intent(in) :: ff
 	integer,intent(in) :: iq
 	real,dimension(3),intent(in) :: k
-	complex,dimension(:,:),intent(out) :: b
+	complex,dimension(:,:),contiguous,intent(out) :: b
 
-	integer :: ir
+	complex,dimension(ff%nr) :: ph
+	integer :: ir,norb
 	real :: ang
 
-	b=cmplx(0.0,0.0)
+	norb=size(b,1)
 	do ir=1,ff%nr
 		ang=dot_product(k,ff%rcart(:,ir))
-		b=b+cmplx(cos(ang),sin(ang))*ff%f(:,:,ir,iq)
+		ph(ir)=cmplx(cos(ang),sin(ang))
 	end do
+	call cgemv('N',norb*norb,ff%nr,cmplx(1.0,0.0),ff%f(1,1,1,iq),norb*norb,ph,1,cmplx(0.0,0.0),b,1)
 
 end subroutine ff_bloch_sum
+
+
+subroutine ff_set_layers(ff,nlay,sep,ok,message)
+
+	! TPV_LAYERS = 2: the orbitals of the two layers of a bilayer are told apart by the z of their centres (below or above the
+	! middle between the lowest and the highest one), the pair density of the orbitals (m,n) counts half on the layer of m and
+	! half on that of n, and sep = the distance of the mean z of the two layers. nlay = 3 is the debug mode (the layer-resolved
+	! code path with the layer-blind W of one slab: it has to reproduce the TPV_LAYERS = 1 results). nlay = 1: nothing.
+
+	type(ff_data),intent(inout) :: ff
+	integer,intent(in) :: nlay
+	real,intent(out) :: sep
+	logical,intent(out) :: ok
+	character(len=*),intent(out) :: message
+
+	real(8) :: zmid
+	integer,allocatable :: lay(:)
+	integer :: m,n,n1,n2
+
+	ok=.true.
+	message=''
+	sep=0.0
+	ff%nlay=1
+	if (nlay == 1) return
+	ok=.false.
+	if (nlay /= 2 .and. nlay /= 3) then
+		message='TPV_LAYERS must be 1 or 2'
+		return
+	end if
+	if (.not. allocated(ff%tau)) then
+		message='ff_set_layers: no orbital centres'
+		return
+	end if
+	zmid=0.5d0*(minval(ff%tau(3,:))+maxval(ff%tau(3,:)))
+	allocate(lay(ff%norb))
+	lay=merge(1,2,ff%tau(3,:) < zmid)
+	n1=count(lay == 1)
+	n2=ff%norb-n1
+	if (n1 == 0 .or. n1 /= n2) then
+		message='TPV_LAYERS = 2: the orbitals do not split into two equal layers by z'
+		deallocate(lay)
+		return
+	end if
+	ff%laysep=sum(ff%tau(3,:),mask=(lay == 2))/real(n2,8)-sum(ff%tau(3,:),mask=(lay == 1))/real(n1,8)
+	sep=real(ff%laysep)
+	if (allocated(ff%wl1)) deallocate(ff%wl1)
+	allocate(ff%wl1(ff%norb,ff%norb))
+	do n=1,ff%norb
+		do m=1,ff%norb
+			ff%wl1(m,n)=0.5*(merge(1.0,0.0,lay(m) == 1)+merge(1.0,0.0,lay(n) == 1))
+		end do
+	end do
+	deallocate(lay)
+	ff%nlay=nlay
+	ok=.true.
+
+end subroutine ff_set_layers
+
+
+subroutine ff_direct_vertices_l(ff,q,kpt2,ik2,rlat,c1,c2,v1,v2,vc,vv)
+
+	! Q = 0, layer-resolved (ff_set_layers): vc(L) and vv(L) are the parts of the electron vertex <c1 k1|exp(iq.r)|c2 k2> and
+	! of the hole vertex <v2 k2|exp(-iq.r)|v1 k1> that sit on layer L (sum over L = ff_direct_vertices)
+
+	type(ff_data),intent(in) :: ff
+	real,dimension(3),intent(in) :: q,kpt2
+	integer,intent(in) :: ik2
+	real,dimension(3,3),intent(in) :: rlat
+	complex,dimension(:),intent(in) :: c1,c2,v1,v2
+	complex,dimension(2),intent(out) :: vc,vv
+
+	integer :: iq
+	complex :: t
+
+	iq=ff_q_index(ff,q,rlat)
+	if (iq == 0) stop 'BSE_FF: a q of the BSE mesh is missing from BSE_FF_FILE'
+	call ff_hole_caches(ff,iq,kpt2,ik2)
+	t=dot_product(c1,matmul(bcache,c2))
+	vc(1)=dot_product(c1,matmul(bcache1,c2))
+	vc(2)=t-vc(1)
+	t=dot_product(v1,matmul(bcache,v2))
+	vv(1)=conjg(dot_product(v1,matmul(bcache1,v2)))
+	vv(2)=conjg(t)-vv(1)
+
+end subroutine ff_direct_vertices_l
+
+
+subroutine ff_direct_vertices_kql(ff,q,kpt2,kq2,ik2,rlat,c1,c2,v1,v2,vc,vv)
+
+	! finite exciton momentum Q (the electrons at k+Q), layer-resolved: ff_direct_vertices_kq split over the two layers
+
+	type(ff_data),intent(in) :: ff
+	real,dimension(3),intent(in) :: q,kpt2,kq2
+	integer,intent(in) :: ik2
+	real,dimension(3,3),intent(in) :: rlat
+	complex,dimension(:),intent(in) :: c1,c2,v1,v2
+	complex,dimension(2),intent(out) :: vc,vv
+
+	integer :: iq
+	complex :: t
+
+	iq=ff_q_index(ff,q,rlat)
+	if (iq == 0) stop 'BSE_FF: a q of the BSE mesh is missing from BSE_FF_FILE'
+	call ff_hole_caches(ff,iq,kpt2,ik2)
+	! the electron vertex: B(k2+Q; q) and its layer-1 part
+	if (bqkey(1) /= ff%id .or. bqkey(2) /= ik2 .or. bqkey(3) /= iq .or. any(bqk /= kq2) .or. &
+	    b1qkey(1) /= ff%id .or. b1qkey(2) /= ik2 .or. b1qkey(3) /= iq .or. any(b1qk /= kq2)) then
+		if (allocated(bqcache)) then
+			if (size(bqcache,1) /= ff%norb) deallocate(bqcache)
+		end if
+		if (.not. allocated(bqcache)) allocate(bqcache(ff%norb,ff%norb))
+		if (allocated(bqcache1)) then
+			if (size(bqcache1,1) /= ff%norb) deallocate(bqcache1)
+		end if
+		if (.not. allocated(bqcache1)) allocate(bqcache1(ff%norb,ff%norb))
+		call ff_bloch_sum(ff,iq,kq2,bqcache)
+		bqcache1=ff%wl1*bqcache
+		bqkey=(/ ff%id,ik2,iq /)
+		bqk=kq2
+		b1qkey=bqkey
+		b1qk=kq2
+	end if
+	t=dot_product(c1,matmul(bqcache,c2))
+	vc(1)=dot_product(c1,matmul(bqcache1,c2))
+	vc(2)=t-vc(1)
+	t=dot_product(v1,matmul(bcache,v2))
+	vv(1)=conjg(dot_product(v1,matmul(bcache1,v2)))
+	vv(2)=conjg(t)-vv(1)
+
+end subroutine ff_direct_vertices_kql
+
+
+subroutine ff_hole_caches(ff,iq,kpt2,ik2)
+
+	! B(k2; q) and its layer-1 part for the next vertices of the thread (both refilled together when either key differs)
+
+	type(ff_data),intent(in) :: ff
+	integer,intent(in) :: iq,ik2
+	real,dimension(3),intent(in) :: kpt2
+
+	if (bkey(1) /= ff%id .or. bkey(2) /= ik2 .or. bkey(3) /= iq .or. &
+	    b1key(1) /= ff%id .or. b1key(2) /= ik2 .or. b1key(3) /= iq) then
+		if (allocated(bcache)) then
+			if (size(bcache,1) /= ff%norb) deallocate(bcache)
+		end if
+		if (.not. allocated(bcache)) allocate(bcache(ff%norb,ff%norb))
+		if (allocated(bcache1)) then
+			if (size(bcache1,1) /= ff%norb) deallocate(bcache1)
+		end if
+		if (.not. allocated(bcache1)) allocate(bcache1(ff%norb,ff%norb))
+		call ff_bloch_sum(ff,iq,kpt2,bcache)
+		bcache1=ff%wl1*bcache
+		bkey=(/ ff%id,ik2,iq /)
+		b1key=bkey
+	end if
+
+end subroutine ff_hole_caches
+
+
+subroutine ff_adopt_exchange(ff,ffq)
+
+	! the exchange term of the q-path Q: U(G,T) of ffq (the file of Q+G of this Q, ff_exchange_setup_q) becomes the exchange
+	! term of ff, the data of the direct term (the matrix element reads ff%u through ff_exchange_element)
+
+	type(ff_data),intent(inout) :: ff
+	type(ff_data),intent(inout) :: ffq
+
+	if (allocated(ff%u)) deallocate(ff%u)
+	call move_alloc(ffq%u,ff%u)
+	ff%ng=ffq%ng
+	ff%gmax=ffq%gmax
+	ff%exchange=.true.
+
+end subroutine ff_adopt_exchange
+
+
+subroutine ff_exchange_setup_q(ff,stt,vectorc,vectorv,kpts,rlat,ngrid,sysdim,spinf,ecut,qcart,ok,message)
+
+	! U(G,T) = sqrt(spinf v(Q+G)) <c k+Q| exp(i(Q+G).r) |v k> for each transition
+	! T = (v,c,k) of stt and each vector Q+G of the file (written for this Q:
+	! the list of exchange vectors, in units of b_i, G = 0 included) with
+	! hbar^2 |Q+G|^2/2m up to ecut (eV; all of them for ecut <= 0), so that the
+	! exchange term is K^x(T,T') = sum_G U(G,T) U(G,T')^*, as ff_exchange_setup
+	! for Q = 0. vectorc holds the eigenvectors at k+Q (orbital, band, k) and
+	! vectorv those at k; qcart is Q (Cartesian, 1/A): every vector of the file
+	! must be Q plus a reciprocal lattice vector.
+
+	type(ff_data),intent(inout) :: ff
+	integer,dimension(:,:),intent(in) :: stt          ! (4,dimbse): state, v, c, k
+	complex,dimension(:,:,:),intent(in) :: vectorc,vectorv
+	real,dimension(:,:),intent(in) :: kpts            ! (3,nk)
+	real,dimension(3,3),intent(in) :: rlat
+	integer,dimension(3),intent(in) :: ngrid
+	character(len=*),intent(in) :: sysdim
+	real,intent(in) :: spinf,ecut
+	real,dimension(3),intent(in) :: qcart
+	logical,intent(out) :: ok
+	character(len=*),intent(out) :: message
+
+	real(8),parameter :: cic=-0.0904756d3       ! -e^2/(2 eps0), eV A, as in coulomb_pot
+	real(8),parameter :: hb2m2=3.80998212d0      ! hbar^2/2m, eV A^2
+	real(8),dimension(3) :: b1,b2,b3,g,qcr
+	real :: vcell,ang
+	real(8) :: rc,g2,gpar,gz,tz,vg,dev
+	integer :: nk,dimbse,ig,ng,iq,ik,it,ir,i
+	integer,allocatable :: gsel(:),first(:),order(:),fill(:)
+	real,allocatable :: wg(:)
+	complex,allocatable :: b(:,:)
+
+	ok=.false.
+	message=''
+	if (trim(sysdim) /= '2D' .and. trim(sysdim) /= '3D') then
+		message='BSE_FF_EXCHANGE needs SYSDIM 2D or 3D'
+		return
+	end if
+	if (ff%ndir /= 0) then
+		message='A finite-Q exchange file must hold only exchange vectors (no direct Q)'
+		return
+	end if
+	b1=ff_cross(ff%lat(:,2),ff%lat(:,3))
+	b2=ff_cross(ff%lat(:,3),ff%lat(:,1))
+	b3=ff_cross(ff%lat(:,1),ff%lat(:,2))
+	g2=2.0d0*acos(-1.0d0)/dot_product(ff%lat(:,1),b1)
+	b1=g2*b1
+	b2=g2*b2
+	b3=g2*b3
+	! Q in units of b_i, to check that the file belongs to this Q
+	do i=1,3
+		qcr(i)=dot_product(dble(qcart),ff%lat(:,i))/(2.0d0*acos(-1.0d0))
+	end do
+	dev=0.0d0
+	do iq=1,ff%nq
+		do i=1,3
+			dev=max(dev,abs(ff%qc(i,iq)-qcr(i)-anint(ff%qc(i,iq)-qcr(i))))
+		end do
+	end do
+	if (dev > 2.0d-4) then
+		write(message,'(A,ES9.2)') 'The exchange file is not for this exciton momentum Q (Q+G of the file differ from Q by non-integers, up to ',dev
+		return
+	end if
+	call vcell3D(rlat,vcell)
+	nk=ngrid(1)*ngrid(2)*ngrid(3)
+	dimbse=size(stt,2)
+	rc=0.5d0*ff%lat(3,3)
+
+	allocate(gsel(ff%nexc),wg(ff%nexc))
+	ng=0
+	ff%gmax=0.0
+	do ig=1,ff%nexc
+		iq=ff%ndir+ig
+		g=ff%qc(1,iq)*b1+ff%qc(2,iq)*b2+ff%qc(3,iq)*b3
+		g2=dot_product(g,g)
+		if (g2 < 1.0d-12) cycle
+		if (ecut > 0.0 .and. hb2m2*g2 > ecut*(1.0d0+1.0d-5)) cycle
+		if (trim(sysdim) == '2D') then
+			gpar=sqrt(g(1)*g(1)+g(2)*g(2))
+			gz=abs(g(3))
+			if (gpar < 1.0d-6) then
+				tz=1.0d0-cos(gz*rc)-gz*rc*sin(gz*rc)
+			else
+				tz=1.0d0+exp(-gpar*rc)*((gz/gpar)*sin(gz*rc)-cos(gz*rc))
+			end if
+		else
+			tz=1.0d0
+		end if
+		vg=-2.0d0*cic*tz/(dble(nk)*dble(vcell)*g2)
+		if (vg <= 1.0d-12) cycle
+		ff%gmax=max(ff%gmax,real(hb2m2*g2))
+		ng=ng+1
+		gsel(ng)=iq
+		wg(ng)=real(sqrt(spinf*vg))
+	end do
+	ff%ng=ng
+	if (allocated(ff%u)) deallocate(ff%u)
+	allocate(ff%u(max(ng,1),dimbse))
+	ff%u=cmplx(0.0,0.0)
+	if (ng == 0) then
+		ok=.true.
+		return
+	end if
+
+	allocate(first(nk+1),order(dimbse),fill(nk))
+	first=0
+	do it=1,dimbse
+		first(stt(4,it)+1)=first(stt(4,it)+1)+1
+	end do
+	first(1)=1
+	do ik=1,nk
+		first(ik+1)=first(ik+1)+first(ik)
+	end do
+	fill=0
+	do it=1,dimbse
+		ik=stt(4,it)
+		order(first(ik)+fill(ik))=it
+		fill(ik)=fill(ik)+1
+	end do
+
+	!$omp parallel do private(ik,ig,iq,ir,it,ang,b) schedule(dynamic)
+	do ik=1,nk
+		if (first(ik+1) == first(ik)) cycle
+		allocate(b(ff%norb,ff%norb))
+		do ig=1,ng
+			iq=gsel(ig)
+			call ff_bloch_sum(ff,iq,kpts(:,ik),b)
+			do it=first(ik),first(ik+1)-1
+				ff%u(ig,order(it))=wg(ig)*dot_product(vectorc(:,stt(3,order(it)),ik), &
+					matmul(b,vectorv(:,stt(2,order(it)),ik)))
+			end do
+		end do
+		deallocate(b)
+	end do
+	!$omp end parallel do
+
+	deallocate(gsel,wg,first,order,fill)
+	ok=.true.
+
+end subroutine ff_exchange_setup_q
+
+
+pure complex function ff_layer_contract(w,vc,vv)
+
+	! the direct matrix element sum_{LL'} W_{LL'} vc(L) vv(L'), W_LL = w(1) (same layer), W_12 = W_21 = w(2)
+
+	real,dimension(2),intent(in) :: w
+	complex,dimension(2),intent(in) :: vc,vv
+
+	ff_layer_contract=w(1)*(vc(1)*vv(1)+vc(2)*vv(2))+w(2)*(vc(1)*vv(2)+vc(2)*vv(1))
+
+end function ff_layer_contract
 
 
 subroutine ff_exchange_setup(ff,stt,vector,kpts,rlat,ngrid,sysdim,spinf,ecut,ok,message)

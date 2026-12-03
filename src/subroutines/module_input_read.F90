@@ -462,6 +462,8 @@ module input_variables
 	real :: ez,w,lc,r0
 	real :: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha
 	logical :: tpv_cellavg
+	integer :: tpv_layers = 1
+	real :: tpv_layersep = -1.0
 	integer :: bse_qfold = 1
 	integer :: bse_nstates = 0
 	logical :: bse_real = .false.
@@ -666,6 +668,10 @@ subroutine input_read
 	tpv_alpha = 1.5
 	! W averaged over every k-grid cell near q = 0 (not only the q = 0 cell): off = the old point values
 	tpv_cellavg = .false.
+	! layer-resolved direct term (BSE_FF): 1 = one slab (TPV_THICKNESS), 2 = two sheets of thickness TPV_THICKNESS, interlayer distance
+	! TPV_LAYERSEP (A; <= 0: from the orbital centres), coupled by the two-sheet RPA built on the screening of one sheet
+	tpv_layers = 1
+	tpv_layersep = -1.0
 	! direct BSE kernel of an M x M supercell run: sum over the M^2 classes of the transfer q + Gamma_SC/Gamma_UC (M = BSE_QFOLD); 1 = the shortest image only
 	bse_qfold = 1
 	! number of lowest BSE eigenpairs the ELPA solvers (BSE_ALGO= elpa1, elpa2) compute; 0 = all of them
@@ -990,6 +996,14 @@ subroutine input_read
 	case ("TPV_CELLAVG=")
 
 		read(b,*) tpv_cellavg
+
+	case ("TPV_LAYERS=")
+
+		read(b,*) tpv_layers
+
+	case ("TPV_LAYERSEP=")
+
+		read(b,*) tpv_layersep
 
 	case ("BSE_QFOLD=")
 
@@ -1440,7 +1454,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 #ifdef MPI
         use mpi
 #endif
-	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates,bse_real
+	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,tpv_layers,tpv_layersep,bse_qfold,bse_nstates,bse_real
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
 	integer :: unitout
@@ -1634,6 +1648,8 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A15,F8.4)") "TPV_THICKNESS= ",tpv_thickness
 	write(unitout,"(A11,F8.4)") "TPV_ALPHA= ",tpv_alpha
 	write(unitout,"(A14,L2)") "TPV_CELLAVG= ",tpv_cellavg
+	write(unitout,"(A12,I0)") "TPV_LAYERS= ",tpv_layers
+	write(unitout,"(A14,F8.4)") "TPV_LAYERSEP= ",tpv_layersep
 	write(unitout,"(A12,I0)") "BSE_QFOLD= ",bse_qfold
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR BSE with Temperature Effects"

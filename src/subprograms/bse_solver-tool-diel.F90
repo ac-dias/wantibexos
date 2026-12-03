@@ -20,13 +20,13 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	use omp_lib
 	use hamiltonian_input_variables
 	use input_variables, only: bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bseffecut, sysdim, bse_qfold, bse_nstates, bse_real, &
-		bse_eph_file, bse_eph_eta, bse_eph_temp
+		bse_eph_file, bse_eph_eta, bse_eph_temp, tpv_layers, tpv_layersep, tpv_thickness
 	use bse_realbasis
 	use bse_symmetry
 	use bse_q_optics, only: rmn_data, rmn_read, rmn_destroy, rmn_centers, &
 		center_phase_build, rmn_apply_q0_optical_correction, rmn_dfts_dipoles
 	use bse_formfactor, only: ff_data, ff_read, ff_destroy, ff_setup_check, ff_mesh_check, &
-		ff_overlap_check, ff_exchange_setup
+		ff_overlap_check, ff_exchange_setup, ff_set_layers
 	use bse_fastkernel, only: fk_active, fk_vertex, fk_setup, fk_free
 	use bse_eph, only: eph_data, eph_read, eph_destroy, eph_build_kplusq, &
 	                   exciton_phonon_linewidth, exciton_phonon_phassist
@@ -109,6 +109,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	type(ff_data) :: ffdat
 	logical :: use_ff,ff_ok
 	character(len=256) :: ff_message
+	real :: laysep
 	! WTB_KERNEL= fast (default) | old | check: the DFT=S direct kernel from the vertex table of bse_fastkernel,
 	! the per-element sandwich of sandwich_phase, or both on a sample of elements (then fast)
 	character(len=16) :: kmode
@@ -405,6 +406,21 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			stop 'Unable to initialize the form factors (BSE_FF_FILE)'
 		end if
 		ffdat%direct=.true.
+		! TPV_LAYERS = 2: the direct term resolves the two layers of the bilayer (V2DTPV of two sheets, see v2dtpvl)
+		if (tpv_layers .gt. 1) then
+			if (bse_real) stop 'TPV_LAYERS > 1 is not implemented with BSE_REAL= T'
+			call ff_set_layers(ffdat,tpv_layers,laysep,ff_ok,ff_message)
+			if (.not. ff_ok) then
+				write(*,*) trim(ff_message)
+				stop 'Unable to set up the layers (TPV_LAYERS)'
+			end if
+			if (tpv_layersep .le. 0.0) tpv_layersep=laysep
+			if (Node == 0) then
+				write(300,'(A,I0,A,F8.4,A,F8.4,A)') ' TPV_LAYERS= ',tpv_layers,': layer-resolved direct term, sheet thickness ', &
+					tpv_thickness,' A, interlayer distance ',tpv_layersep,' A'
+				call flush(300)
+			end if
+		end if
 		if (Node == 0) then
 			write(300,'(3A,I0,A,I0,A)') ' Form factors: ',trim(bsefffile),' (',ffdat%norb,' orbitals, ', &
 				ffdat%nr,' lattice vectors)'

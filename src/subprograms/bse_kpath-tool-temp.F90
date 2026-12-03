@@ -10,7 +10,7 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 	use omp_lib
 	use hamiltonian_input_variables
-	use input_variables, only: bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bse_qfold
+	use input_variables, only: bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bse_qfold, tpv_layers
 	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_center_setup
 	use bse_formfactor, only: ff_data, ff_read, ff_destroy, ff_setup_check, ff_mesh_check, ff_overlap_check
 
@@ -228,6 +228,7 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	use_ff=bseff
 	ffdev=0.0
 	if (use_ff .and. len_trim(bsefffile) == 0) stop 'BSE_FF= T requires BSE_FF_FILE'
+	if (tpv_layers .gt. 1) stop 'TPV_LAYERS > 1 is implemented for the zero-temperature q path only'
 	if (use_ff) then
 		call ff_read(trim(bsefffile),ffdat,ff_ok,ff_message,direct_only=.true.)
 		if (ff_ok) call ff_setup_check(ffdat,w90basis,rlat,ngrid,ff_ok,ff_message)

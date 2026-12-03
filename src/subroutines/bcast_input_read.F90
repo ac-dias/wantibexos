@@ -58,6 +58,8 @@ call MPI_BCAST(tpv_hwp,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(tpv_thickness,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(tpv_alpha,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(tpv_cellavg,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
+call MPI_BCAST(tpv_layers,1,MPI_INTEGER,root,MPI_COMM_WORLD,ierr)
+call MPI_BCAST(tpv_layersep,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(bseffecut,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 
 call MPI_BCAST(st,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)

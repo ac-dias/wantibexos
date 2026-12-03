@@ -144,6 +144,13 @@ $(BUILD_DIR)/tests/test_bse_ff_kq.x: tests/test_bse_ff_kq.F90 $(LIB_FILE) makefi
 	@mkdir -p $(dir $@)
 	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)
 
+test-bse-ff-exlay: $(BUILD_DIR)/tests/test_bse_ff_exlay.x
+	@cd $(BUILD_DIR)/tests && ./test_bse_ff_exlay.x
+
+$(BUILD_DIR)/tests/test_bse_ff_exlay.x: tests/test_bse_ff_exlay.F90 $(LIB_FILE) makefile.inc
+	@mkdir -p $(dir $@)
+	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)
+
 test-ipa-kblocks: $(BUILD_DIR)/tests/test_ipa_kblocks.x
 	@$(BUILD_DIR)/tests/test_ipa_kblocks.x
 
@@ -229,4 +236,4 @@ clean:
 
 #$(BUILD_DIR)/subroutines/coulomb_pot.o: $(BUILD_DIR)/subroutines/ei_spec_funct.o
 
-.PHONY: all pp clean main test-bse-q-optics test-bse-q0-optics test-nonorth-optics test-v2dlavg test-bse-ff-kq
+.PHONY: all pp clean main test-bse-q-optics test-bse-q0-optics test-nonorth-optics test-v2dlavg test-bse-ff-kq test-bse-ff-exlay
