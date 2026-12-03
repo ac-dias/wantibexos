@@ -85,8 +85,9 @@ $(BUILD_DIR)/subprograms/bse_solver-tool-diel-temp.o: $(BUILD_DIR)/subroutines/b
 $(BUILD_DIR)/subroutines/bse_subs.o: $(BUILD_DIR)/subroutines/bse_q_optics.o
 $(BUILD_DIR)/subroutines/bse_subs.o $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(BUILD_DIR)/subroutines/bse_fastkernel.o
 $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(BUILD_DIR)/subroutines/bse_realbasis.o
-$(BUILD_DIR)/subroutines/bse_subs.o $(BUILD_DIR)/subroutines/bse_subs_temp.o \
-    $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o $(BUILD_DIR)/subprograms/bse_solver-tool-diel-temp.o: \
+$(BUILD_DIR)/subroutines/bse_subs.o $(BUILD_DIR)/subroutines/bse_subs_temp.o $(BUILD_DIR)/subroutines/bse_subs_kpath.o \
+    $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o $(BUILD_DIR)/subprograms/bse_solver-tool-diel-temp.o \
+    $(BUILD_DIR)/subprograms/bse_kpath-tool.o $(BUILD_DIR)/subprograms/bse_kpath-tool-temp.o: \
     $(BUILD_DIR)/subroutines/bse_formfactor.o
 $(BUILD_DIR)/subroutines/coulomb_pot.o: $(BUILD_DIR)/subroutines/dielectric_models.o
 
@@ -133,6 +134,13 @@ test-bse-qfold: $(BUILD_DIR)/tests/test_bse_qfold.x
 	@$(BUILD_DIR)/tests/test_bse_qfold.x
 
 $(BUILD_DIR)/tests/test_bse_qfold.x: tests/test_bse_qfold.F90 $(LIB_FILE) makefile.inc
+	@mkdir -p $(dir $@)
+	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)
+
+test-bse-ff-kq: $(BUILD_DIR)/tests/test_bse_ff_kq.x
+	@cd $(BUILD_DIR)/tests && ./test_bse_ff_kq.x
+
+$(BUILD_DIR)/tests/test_bse_ff_kq.x: tests/test_bse_ff_kq.F90 $(LIB_FILE) makefile.inc
 	@mkdir -p $(dir $@)
 	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)
 
@@ -221,4 +229,4 @@ clean:
 
 #$(BUILD_DIR)/subroutines/coulomb_pot.o: $(BUILD_DIR)/subroutines/ei_spec_funct.o
 
-.PHONY: all pp clean main test-bse-q-optics test-bse-q0-optics test-nonorth-optics test-v2dlavg
+.PHONY: all pp clean main test-bse-q-optics test-bse-q0-optics test-nonorth-optics test-v2dlavg test-bse-ff-kq

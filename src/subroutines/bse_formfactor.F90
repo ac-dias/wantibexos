@@ -15,8 +15,12 @@ module bse_formfactor
 	! for DFT=W and DFT=S alike (F(R; 0) is the overlap S(R), and the
 	! eigenvectors are those of H(k) = sum_R exp(ik.R) H(R)). The direct term
 	! takes q = k1-k2 at each of its shortest images (bse_q_images), which the
-	! file holds for every mesh that divides its own. The exchange term
-	! (BSE_FF_EXCHANGE= T) takes the G != 0 of the file, up to BSE_FF_ECUT:
+	! file holds for every mesh that divides its own. At the exciton momentum
+	! Q of the q-path BSE (BSE_BND= T) the electrons are at k+Q, and the
+	! electron vertex takes B(k2+Q; q) with the same q (ff_direct_vertices_kq);
+	! the q-path exchange term (momentum Q+G, not on the mesh) is not in the
+	! file. The exchange term of the Q=0 BSE (BSE_FF_EXCHANGE= T) takes the
+	! G != 0 of the file, up to BSE_FF_ECUT:
 	!
 	!   K^x(vck, v'c'k') = spinf sum_G v(G) rho_vck(G) rho_v'c'k'(G)^*,
 	!   rho_vck(G) = <c k| exp(iG.r) |v k>,
@@ -56,6 +60,13 @@ module bse_formfactor
 	integer,dimension(3),save :: bkey=-1
 	!$omp threadprivate(bcache,bkey)
 
+	! finite exciton momentum: B(k2+Q; q) of the electron vertex, kept for the
+	! same k2, q and k2+Q (a later Q has another k2+Q and refills it)
+	complex,allocatable,save :: bqcache(:,:)
+	integer,dimension(3),save :: bqkey=-1
+	real,dimension(3),save :: bqk=huge(1.0)
+	!$omp threadprivate(bqcache,bqkey,bqk)
+
 	public :: ff_read
 	public :: ff_destroy
 	public :: ff_setup_check
@@ -63,25 +74,29 @@ module bse_formfactor
 	public :: ff_overlap_check
 	public :: ff_q_index
 	public :: ff_direct_vertices
+	public :: ff_direct_vertices_kq
 	public :: ff_exchange_setup
 	public :: ff_exchange_element
 
 contains
 
 
-subroutine ff_read(filename,ff,ok,message)
+subroutine ff_read(filename,ff,ok,message,direct_only)
 
-	! Read a form-factor file: little-endian stream, single-precision F
+	! Read a form-factor file: little-endian stream, single-precision F.
+	! direct_only: keep the F of the direct Q only (the first ndir of the file),
+	! as the q-path BSE needs no exchange G; ff%nq = ndir and ff%nexc = 0 then
 
 	character(len=*),intent(in) :: filename
 	type(ff_data),intent(inout) :: ff
 	logical,intent(out) :: ok
 	character(len=*),intent(out) :: message
+	logical,intent(in),optional :: direct_only
 
 	character(len=8) :: magic
 	integer(4),dimension(8) :: hdr
 	integer(4),allocatable :: rv(:,:)
-	integer :: unit,ios,ir,iq
+	integer :: unit,ios,ir,iq,nkeep
 	integer,dimension(3) :: n
 
 	ok=.false.
@@ -114,13 +129,22 @@ subroutine ff_read(filename,ff,ok,message)
 	ff%ndir=hdr(4)
 	ff%nexc=hdr(5)
 	ff%mesh=hdr(6:8)
+	nkeep=ff%nq
+	if (present(direct_only)) then
+		if (direct_only) nkeep=ff%ndir
+	end if
 	allocate(ff%tau(3,ff%norb),rv(3,ff%nr),ff%qc(3,ff%nq))
-	allocate(ff%f(ff%norb,ff%norb,ff%nr,ff%nq))
+	allocate(ff%f(ff%norb,ff%norb,ff%nr,nkeep))
 	read(unit,iostat=ios) ff%tau
 	if (ios == 0) read(unit,iostat=ios) rv
 	if (ios == 0) read(unit,iostat=ios) ff%qc
+	! F(m,n,iR,iQ): iQ is the slowest index, so the direct Q are the first slabs
 	if (ios == 0) read(unit,iostat=ios) ff%f
 	close(unit)
+	if (nkeep < ff%nq) then
+		ff%nq=nkeep
+		ff%nexc=0
+	end if
 	if (ios /= 0) then
 		message='The form-factor file '//trim(filename)//' is shorter than its header says'
 		call ff_destroy(ff)
@@ -371,6 +395,77 @@ subroutine ff_direct_vertices(ff,q,kpt2,ik2,rlat,c1,c2,v1,v2,vc,vv)
 	vv=conjg(dot_product(v1,matmul(bcache,v2)))
 
 end subroutine ff_direct_vertices
+
+
+subroutine ff_direct_vertices_kq(ff,q,kpt2,kq2,ik2,rlat,c1,c2,v1,v2,vc,vv)
+
+	! The direct vertices of the BSE at the exciton momentum Q (q-path), the
+	! electrons at k+Q and the holes at k:
+	!
+	!   vc = <c1 k1+Q| exp(iq.r) |c2 k2+Q> = sum_mn c1_m^* c2_n B_mn(k2+Q; q)
+	!   vv = <v2 k2| exp(-iq.r) |v1 k1> = conjg(<v1 k1| exp(iq.r) |v2 k2>)
+	!
+	! for the image q = k1-k2-G of the transfer, which is the same q of the
+	! file as at Q=0 (the (k1+Q)-(k2+Q) of the electron pair is k1-k2): only
+	! the Bloch sum of the electron vertex moves from k2 to kq2 = k2+Q, as
+	! the states c1, c2 are those of H(k1+Q) and H(k2+Q). B is periodic in
+	! k, so it does not matter which image of Q is given.
+
+	type(ff_data),intent(in) :: ff
+	real,dimension(3),intent(in) :: q,kpt2,kq2
+	integer,intent(in) :: ik2
+	real,dimension(3,3),intent(in) :: rlat
+	complex,dimension(:),intent(in) :: c1,c2,v1,v2
+	complex,intent(out) :: vc,vv
+
+	integer :: iq
+
+	iq=ff_q_index(ff,q,rlat)
+	if (iq == 0) stop 'BSE_FF: a q of the BSE mesh is missing from BSE_FF_FILE'
+	! the hole vertex: B(k2; q), as at Q=0
+	if (bkey(1) /= ff%id .or. bkey(2) /= ik2 .or. bkey(3) /= iq) then
+		if (allocated(bcache)) then
+			if (size(bcache,1) /= ff%norb) deallocate(bcache)
+		end if
+		if (.not. allocated(bcache)) allocate(bcache(ff%norb,ff%norb))
+		call ff_bloch_sum(ff,iq,kpt2,bcache)
+		bkey=(/ ff%id,ik2,iq /)
+	end if
+	! the electron vertex: B(k2+Q; q)
+	if (bqkey(1) /= ff%id .or. bqkey(2) /= ik2 .or. bqkey(3) /= iq .or. any(bqk /= kq2)) then
+		if (allocated(bqcache)) then
+			if (size(bqcache,1) /= ff%norb) deallocate(bqcache)
+		end if
+		if (.not. allocated(bqcache)) allocate(bqcache(ff%norb,ff%norb))
+		call ff_bloch_sum(ff,iq,kq2,bqcache)
+		bqkey=(/ ff%id,ik2,iq /)
+		bqk=kq2
+	end if
+	vc=dot_product(c1,matmul(bqcache,c2))
+	vv=conjg(dot_product(v1,matmul(bcache,v2)))
+
+end subroutine ff_direct_vertices_kq
+
+
+subroutine ff_bloch_sum(ff,iq,k,b)
+
+	! B(k; q) = sum_R exp(ik.R) F(R; q) of the iq-th Q of the file
+
+	type(ff_data),intent(in) :: ff
+	integer,intent(in) :: iq
+	real,dimension(3),intent(in) :: k
+	complex,dimension(:,:),intent(out) :: b
+
+	integer :: ir
+	real :: ang
+
+	b=cmplx(0.0,0.0)
+	do ir=1,ff%nr
+		ang=dot_product(k,ff%rcart(:,ir))
+		b=b+cmplx(cos(ang),sin(ang))*ff%f(:,:,ir,iq)
+	end do
+
+end subroutine ff_bloch_sum
 
 
 subroutine ff_exchange_setup(ff,stt,vector,kpts,rlat,ngrid,sysdim,spinf,ecut,ok,message)

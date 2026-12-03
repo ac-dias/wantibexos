@@ -1,6 +1,8 @@
 function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1,ec1,ev1,vbc1 &
                        ,vbv1,kpt1,est2,ec2,ev2,vbc2,vbv2,kpt2,dft,nvec,rvec,sk,skp,skq,skpq, &
-                       use_center_phase,centers) !funcao para calcular o elemento de matriz da matriz bse
+                       use_center_phase,centers,ffdat) !funcao para calcular o elemento de matriz da matriz bse
+
+	use bse_formfactor, only: ff_data, ff_direct_vertices_kq
 
 	implicit none
 
@@ -50,6 +52,8 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 	complex :: dirv,excv
 	logical :: use_center_phase
 	real,dimension(3,w90basis) :: centers
+	type(ff_data),intent(in) :: ffdat
+	real,dimension(3) :: kq2
 	real,dimension(3,27) :: gshiftq
 	integer :: nimgq,img,m
 	complex,dimension(w90basis) :: rphase
@@ -200,6 +204,22 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 	dirv=cmplx(0.0,0.0)
 	excv=cmplx(0.0,0.0)
 
+	! BSE_FF: the direct vertices are the pair densities of the orbitals of the
+	! basis, <c1 k1+Q| exp(iq.r) |c2 k2+Q> <v2 k2| exp(-iq.r) |v1 k1> at each
+	! shortest image q of k1-k2, averaged over the equally short ones, for
+	! DFT=W and DFT=S alike (the electron Bloch sum is that of k2+Q). The
+	! exchange vertices below keep the centre phases (or the plain product) of Q:
+	! the form factors of the file are those of the direct q, not of Q+G.
+	if (ffdat%direct .and. est1(1) .ne. est2(1)) then
+		kq2=kpt2+q(2:4)
+		do img=1,nimg
+			qimg=kpt1-kpt2-gshift(:,img)
+			call ff_direct_vertices_kq(ffdat,qimg,kpt2,kq2,est2(4),rlat,vbc1,vbc2,vbv1,vbv2,vc,vv)
+			dirv=dirv+vc*vv
+		end do
+		dirv=dirv/real(nimg)
+	end if
+
 	select case (dft)
 
 	case ("S")
@@ -215,7 +235,7 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 		! images of its momentum transfer (q for the direct, Q for the
 		! exchange term); the hole vertex is <v k2|v k1>
 		call orbital_centres(w90basis,tau)
-		if (est1(1) .ne. est2(1)) then
+		if (est1(1) .ne. est2(1) .and. .not. ffdat%direct) then
 			do img=1,nimg
 				qimg=kpt1-kpt2-gshift(:,img)
 				call sandwich_phase(w90basis,vbc1,skq,skpq,vbc2,qimg,tau,vc)
@@ -238,7 +258,7 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 
 		if (use_center_phase) then
 
-			if (est1(1) .ne. est2(1)) then
+			if (est1(1) .ne. est2(1) .and. .not. ffdat%direct) then
 				do img=1,nimg
 					do m=1,w90basis
 						ang=dot_product(kpt1-kpt2-gshift(:,img),centers(:,m))
@@ -269,7 +289,7 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 
 			call vecconjg(vbv2,w90basis,vbv)
 
-			if (est1(1) .ne. est2(1)) then
+			if (est1(1) .ne. est2(1) .and. .not. ffdat%direct) then
 				call prodintsq(vbc,vbc2,w90basis,vc)
 				call prodintsq(vbv,vbv1,w90basis,vv)
 				dirv=vc*vv

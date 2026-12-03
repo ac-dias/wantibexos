@@ -10,8 +10,9 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 	use omp_lib
 	use hamiltonian_input_variables
-	use input_variables, only: bsecenterfile, bsecentgrad, bseff, bse_qfold
+	use input_variables, only: bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bse_qfold
 	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_center_setup
+	use bse_formfactor, only: ff_data, ff_read, ff_destroy, ff_setup_check, ff_mesh_check, ff_overlap_check
 
 	implicit none
 
@@ -29,6 +30,10 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	real,dimension(4) :: q
 
 	type(rmn_data) :: rmn
+	type(ff_data) :: ffdat
+	logical :: use_ff,ff_ok
+	character(len=256) :: ff_message
+	real :: ffdev,ffdevk,ffdevq,ffdevall
 	logical :: use_center_phase,rmn_ok
 	character(len=256) :: rmn_message
 	real,allocatable,dimension(:,:) :: wannier_centers
@@ -215,8 +220,33 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		end if
 	end if
 	if (bse_qfold .gt. 1) stop 'BSE_QFOLD > 1 is implemented for the Q=0 direct kernel only, not for the q path'
-	if (Node .eq. 0 .and. bseff) then
-		write(300,*) 'BSE_FF is not applied on the q path (Q=0 BSE only)'
+	! BSE_FF: the form factors F_mn(R; q) of the orbitals of the basis
+	! (utils/wtb_formfactor.py) in the direct kernel instead of point centres,
+	! for DFT=W and DFT=S. The direct q = k1-k2 are those of the Q=0 BSE, so the
+	! file of the Q=0 run is used as it is; only its direct Q are read. The
+	! exchange vertices (momentum Q+G, not in the file) keep the centre phases.
+	use_ff=bseff
+	ffdev=0.0
+	if (use_ff .and. len_trim(bsefffile) == 0) stop 'BSE_FF= T requires BSE_FF_FILE'
+	if (use_ff) then
+		call ff_read(trim(bsefffile),ffdat,ff_ok,ff_message,direct_only=.true.)
+		if (ff_ok) call ff_setup_check(ffdat,w90basis,rlat,ngrid,ff_ok,ff_message)
+		if (.not. ff_ok) then
+			write(*,*) trim(ff_message)
+			stop 'Unable to initialize the form factors (BSE_FF_FILE)'
+		end if
+		ffdat%direct=.true.
+		if (Node .eq. 0) then
+			write(300,'(3A,I0,A,I0,A)') ' Form factors: ',trim(bsefffile),' (',ffdat%norb,' orbitals, ', &
+				ffdat%nr,' lattice vectors)'
+			write(300,'(A,I0,A,3(1X,I0),A)') ' Form factors: ',ffdat%ndir,' direct Q (mesh',ffdat%mesh,')'
+			write(300,*) 'G=0 direct Coulomb embedding on the q path: orbital form factors (BSE_FF), electrons at k+Q'
+			if (bseffexch) write(300,*) 'BSE_FF_EXCHANGE is not applied on the q path: ', &
+				'the exchange term of the exciton momentum Q keeps the centre phases'
+			call flush(300)
+		end if
+	else if (Node .eq. 0 .and. len_trim(bsefffile) > 0) then
+		write(300,*) 'BSE_FF_FILE not read: BSE_FF= F'
 		call flush(300)
 	end if
 	!ediel(2) = edielh
@@ -341,6 +371,15 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		kpt_bse(j,i) = kpt(i,j)
 		end do
 	end do
+
+	! BSE_FF: every q = k1-k2 of the mesh (all its shortest images) in the file
+	if (use_ff) then
+		call ff_mesh_check(ffdat,kpt_bse,rlat,ff_ok,ff_message)
+		if (.not. ff_ok) then
+			write(*,*) trim(ff_message)
+			stop 'The form factors do not hold the q of the BSE mesh (BSE_FF_FILE)'
+		end if
+	end if
 
 	allocate(eaux(w90basis),vaux(w90basis,w90basis))
 	! Store the orbital index first; BSE eigenvector sections are then contiguous.
@@ -592,6 +631,13 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		deallocate(eaux,vaux)
 
 
+		! BSE_FF: the overlaps of the BSE bands at k and at k+Q from F(R; 0)
+		if (use_ff) then
+			call ff_overlap_check(ffdat,stt_bse,vector,kpt_bse,rlat,ffdevk)
+			call ff_overlap_check(ffdat,stt_bse,vectorq,transpose(qpt),rlat,ffdevq)
+			ffdev=max(ffdev,ffdevk,ffdevq)
+		end if
+
 		allocate(hbse(dimbse,dimbse))
 
 		hbse=0.
@@ -614,7 +660,7 @@ hbse(i2,j)= matrizelbsekqtemp(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,r
           kpt_bse(:,stt_bse(4,i2)),stt_bse(:,j),energyq(stt_bse(4,j),stt_bse(3,j)),energy(stt_bse(4,j),stt_bse(2,j))&
           ,vectorq(:,stt_bse(3,j),stt_bse(4,j)),vector(:,stt_bse(2,j),stt_bse(4,j)),kpt_bse(:,stt_bse(4,j)),temp,dft,nvec,rvec,&
           sk(:,:,stt_bse(4,i2)),sk(:,:,stt_bse(4,j)),skq(:,:,stt_bse(4,i2)),skq(:,:,stt_bse(4,j)),&
-          use_center_phase,wannier_centers)
+          use_center_phase,wannier_centers,ffdat)
 
 			end do
 
@@ -957,6 +1003,20 @@ hbse(i2,j)= matrizelbsekqtemp(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,r
 		call flush(300)
 	end if
 
+	if (use_ff) then
+		ffdevall=ffdev
+#ifdef MPI
+		if (Nodes .gt. 1) then
+			call MPI_REDUCE(ffdev,ffdevall,1,MPI_REAL,MPI_MAX,0,MPI_COMM_WORLD,MPIError)
+		end if
+#endif
+		if (Node .eq. 0) then
+			write(300,'(A,ES9.2)') ' Form factors: max |<n k|m k> - delta_nm| of the BSE bands at k and k+Q '// &
+				'from F(R;0), the Q computed in this run: ',ffdevall
+			call flush(300)
+		end if
+	end if
+
 #ifdef MPI
 	if (Nodes .gt. 1) then
 		mpi_transfer_elements=int(dimbse,kind=8)*int(nqpath,kind=8)
@@ -985,6 +1045,8 @@ hbse(i2,j)= matrizelbsekqtemp(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,r
 	end if
 
 580 continue
+
+	if (use_ff) call ff_destroy(ffdat)
 
 	deallocate(energy,vector)
 	deallocate(kpt,kpt_bse,wannier_centers)

@@ -194,14 +194,19 @@ def qpoint_count(path: Path) -> int:
     return (endpoints // 2) * points_per_segment
 
 
-def formfactor_bytes(path: Path, dimension: int, exchange: bool) -> tuple[int, int]:
+def formfactor_bytes(path: Path, dimension: int, exchange: bool, direct_only: bool = False) -> tuple[int, int]:
     """the form-factor table of BSE_FF_FILE (layout of utils/wtb_formfactor.py) and the
-    exchange vectors U(G,T) of BSE_FF_EXCHANGE (at most all the G of the file)"""
+    exchange vectors U(G,T) of BSE_FF_EXCHANGE (at most all the G of the file).
+    direct_only: the q-path BSE, which keeps the F of the direct Q only and has no exchange vectors"""
     with open(path, "rb") as handle:
         if handle.read(8) != b"WTBFF001":
             raise ValueError(f"{path} is not a form-factor file of utils/wtb_formfactor.py")
         norb, nr, nq, ndir, nexc = struct.unpack("<5i", handle.read(20))
-    table = norb * norb * nr * nq * COMPLEX_BYTES + (3 * nr + 3 * nq) * 8 + 3 * nr * REAL_BYTES
+    # F is kept for the first nkeep Q; the Q vectors themselves are all read
+    nkeep = ndir if direct_only else nq
+    table = norb * norb * nr * nkeep * COMPLEX_BYTES + (3 * nr + 3 * nq) * 8 + 3 * nr * REAL_BYTES
+    if direct_only:
+        return table, 0
     return table, (max(nexc, 1) * dimension * COMPLEX_BYTES if exchange else 0)
 
 
@@ -408,18 +413,22 @@ def print_qpath_estimate(
     threads: int,
     thread_reserve: int,
     safety_factor: float,
+    formfactors: tuple[int, int] = (0, 0),
 ) -> None:
     dense = dimension * dimension * COMPLEX_BYTES
     base = base_qpath_bytes(nk, nq, dimension, basis, nvec, nc, nv, dft)
     workspace = serial_workspace_bytes(algorithm, dimension)
     thread_scratch = threads * (eigsys_thread_scratch_bytes(basis, nvec) + thread_reserve)
-    source_peak = base + dense + workspace
+    # BSE_FF: the direct form factors are held by each active rank until the end of the run
+    source_peak = base + dense + workspace + sum(formfactors)
     planning_peak = math.ceil((source_peak + thread_scratch) * safety_factor)
     active_ranks = min(ranks, nq)
     print("\nFinite-Q BSE path/grid (BSE_BND=T)")
     print(f"  Q points: {nq}; active ranks at once: {active_ranks} of {ranks}")
     print(f"  Dense Hamiltonian per active rank H({dimension},{dimension}): {human_bytes(dense)}")
     print(f"  BSE_ALGO={algorithm} source workspace: {human_bytes(workspace)}")
+    if sum(formfactors):
+        print(f"  BSE_FF direct form factors {human_bytes(formfactors[0])} per active rank")
     print("  The full H is replicated for each active Q rank; MPI-over-Q does not distribute one H.")
     print(f"  Explicit source peak, active rank: {human_bytes(source_peak)}")
     print(f"  Conservative plan with {threads} OpenMP threads: {human_bytes(planning_peak)} per active rank")
@@ -493,8 +502,13 @@ def main() -> int:
         if qpath_selected:
             qfile = resolve_from_input(args.input, data.text("KPATH_BSE"))
             nq = qpoint_count(qfile)
+            qformfactors = (0, 0)
+            if data.logical("BSE_FF"):
+                qformfactors = formfactor_bytes(resolve_from_input(args.input, data.text("BSE_FF_FILE")),
+                                                dimension, False, direct_only=True)
             print_qpath_estimate(nk, nq, dimension, hamiltonian.basis, hamiltonian.nvec, nc, nv, dft,
-                                 algorithm, args.ranks, threads, thread_reserve, args.safety_factor)
+                                 algorithm, args.ranks, threads, thread_reserve, args.safety_factor,
+                                 qformfactors)
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

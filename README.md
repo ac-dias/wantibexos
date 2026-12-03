@@ -93,8 +93,8 @@ vertices exactly, and it cannot be combined with `BSE_FF`.
 The finite-temperature optical BSE (`TEMP` > 0) uses the same vertex and
 kernel, and the single-particle tools (`IPA= T`, `OPT_BZ= T`) the same optical
 vertex, for `DFT=W` as for `DFT=S`. The q-path BSE (`BSE_BND= T`, at zero and
-finite temperature) uses the centre phases in its direct kernel and in the
-exchange vertices
+finite temperature) uses the centre phases in its direct kernel, unless `BSE_FF= T`
+replaces them by the orbital form factors (below), and in the exchange vertices
 
 ```
 sum_m C_m^*(k+Q) V_m(k) exp[+i Q.t_m],
@@ -658,7 +658,7 @@ files matching the Q point and BSE dimension are reused automatically; missing
 or incomplete files are recalculated.  The file is first written as a temporary
 file and then atomically renamed, so an interrupted write cannot replace a
 previous valid checkpoint.  Checkpoints are native binary files: reuse them
-only with the same executable/platform and unchanged physical BSE inputs.  Use
+only with the same executable/platform and unchanged physical BSE inputs (`BSE_FF` among them).  Use
 a different prefix or disable the option for a fresh calculation.
 
 BSE q-grid sampling
@@ -703,7 +703,7 @@ python3 utils/bse_memory_estimate.py input.dat --nodes 4 --threads 8
 The script reads `NGX`, `NGY`, `NGZ`, `NBANDSC`, `NBANDSV`, `BSE_ALGO`,
 `PARAMS_FILE`, (for `BSE_FF`) `BSE_FF_FILE` and `BSE_FF_EXCHANGE`, which every
 rank holds while it builds its part of the Hamiltonian, and (for `BSE_BND`)
-`KPATH_BSE`. `--nodes` means MPI ranks, not
+`KPATH_BSE` (and, with `BSE_FF`, the direct part of `BSE_FF_FILE`, which each active rank holds). `--nodes` means MPI ranks, not
 physical compute nodes. It reports the Hamiltonian, explicit source-array peak
 per rank, and a conservative planning value that includes source-level
 OpenMP eigensystem scratch and a configurable safety factor. MPI/OpenMP,
@@ -806,7 +806,39 @@ couple in-plane transitions (for h-BN they do not move the lowest exciton); the 
 in-plane component is at 32 eV, and 60 eV give 95% of the shift of 100 eV, the default of
 `--ff-ecut`. `BSE_FF_ECUT` converges the term with one file. Saved Hamiltonians
 (`BSE_HAM_SAVE`) record whether the form factors and the exchange term were used. `BSE_CENTER_GRAD`
-cannot be combined with `BSE_FF`, and the q-path BSE (`BSE_BND`) keeps the centre phases.
+cannot be combined with `BSE_FF`.
+
+The q-path BSE (`BSE_BND= T`, at zero and finite temperature) takes `BSE_FF` and `BSE_FF_FILE` as well. At the
+exciton momentum Q the electrons are at k+Q and the holes at k, and the direct kernel is
+
+```
+K^d(vck, v'c'k') = W(q) <c k+Q| exp(iq.r) |c' k'+Q> <v' k'| exp(-iq.r) |v k>,   q = k - k',
+<c k1+Q| exp(iq.r) |c' k2+Q> = sum_mn c_m(k1+Q)^* c'_n(k2+Q) sum_R exp[i(k2+Q).R] F_mn(R; q),
+```
+
+with the hole vertex of the Q=0 BSE, at the same shortest images q of k1-k2 (averaged over the equally short ones).
+The q of the kernel are differences of mesh vectors whatever Q is, so the file written for the Q=0 BSE is used as it
+is, for every Q of the path or grid; only its direct Q are read on the q path. Only the Bloch sum of the electron
+vertex moves from k2 to k2+Q, and as it is periodic in k, Q and Q+G give the same excitons. The checks are those of
+the Q=0 BSE (the BSE mesh divides the mesh of the file, every q of the mesh is in it), and the log gives the largest
+deviation from the identity of the overlaps of the BSE bands at k and at k+Q computed from F(R; 0), over the Q
+computed in the run. `BSE_FF_EXCHANGE` and `BSE_FF_ECUT` are not applied on the q path: the exchange term of the
+exciton momentum Q+G has no form factors in the file (its Q is not on the mesh), so it keeps the centre phases of Q
+(the Wannier centres of `BSE_CENTER_FILE` for `DFT=W`, the orbital centres of `basis_set-*` for `DFT=S`), and the
+log says so. With `BSE_FF= F` the q path is as before, to the last bit. `BSE_QFOLD` > 1 is not supported on the
+q path. Monolayer h-BN (DZP basis, 36x36 file, 12x12 mesh, 2+2 bands, `V2DTPV`): with form factors the q path at
+Q = Gamma gives the levels of the Q=0 BSE with `BSE_FF` (no exchange at Q = 0) to 9e-5 eV on all 576 states, while
+the point-centre kernel differs from it by 35 meV for the lowest one; the lowest exciton goes up by 25 to 38 meV
+over the point centres for Q = b1/12, (0.2, 0.1, 0), K and (0.35, 0, 0) b_i, and Q and Q+G agree to 5e-5 eV.
+`make -j1 test-bse-ff-kq` (`tests/test_bse_ff_kq.F90`) writes a form-factor file for two
+orbitals, reads it with and without `direct_only`, and compares `matrizelbsekq` and `matrizelbsekqtemp` with a sum over
+R written out in the test: Q off the mesh, Q+G, Q = 0 against `matrizelbse`, a pair with two equally short images,
+Q changed and repeated in a row (the cache of the electron Bloch sum), and four OpenMP threads.
+`python3 tests/test_bse_ff_kq_app.py /path/to/wtb.x [--baseline /path/to/old-wtb.x] [--mpiexec /path/to/mpiexec]`
+runs the two-orbital model of `tests/test_nonorth_optics_app.py` with a form-factor file written by the test (the
+midpoint form S(R) exp[iQ.(t_m+t_n+R)/2]): Q = Gamma of the q path against the Q=0 BSE with `BSE_FF`, Q against Q+b1
+and Q-b2, `BSE_FF` against the point-centre kernel at Q != 0, `BSE_FF= F` against an older executable (byte for byte)
+and two ranks against one.
 
 Optical conductivity: units and scope
 ------------------------------------
