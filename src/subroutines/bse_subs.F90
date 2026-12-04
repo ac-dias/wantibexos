@@ -67,7 +67,9 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 	complex :: melem
 	real :: ang
 
-	complex :: a_od_p(3,w90basis,w90basis),a_od_m(3,w90basis,w90basis)
+	! heap arrays, allocated for BSE_CENTER_GRAD= T only: as automatic arrays (6 N^2 complex(single)) they were reserved on the stack of every
+	! thread that evaluates matrix elements, and the run needed KMP_STACKSIZE of several GB (N = 7000) also without the gradient correction
+	complex,allocatable :: a_od_p(:,:,:),a_od_m(:,:,:)
 	logical :: bloch_ok
 	character(len=256) :: bloch_msg
 	integer :: idiag
@@ -289,6 +291,7 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 				! A(k) = sum_R exp(ik.R) r(R) at the states' mean kb = (kpt1+kpt2i)/2
 				! (the Bloch phases of R, not q), the diagonal less the centres, and
 				! the phase conjugated for the hole vertex
+				allocate(a_od_p(3,w90basis,w90basis),a_od_m(3,w90basis,w90basis))
 				call rmn_bloch(w90dat,0.5*(kpt1+kpt2i),rlat,a_od_p,bloch_ok,bloch_msg)
 				do idiag=1,w90basis
 					a_od_p(:,idiag,idiag)=a_od_p(:,idiag,idiag)-centers(:,idiag)
@@ -302,6 +305,7 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 				end do
 				call center_phase_gradient_correction(vbc1,vbc2,vbv1,vbv2, &
 					a_od_p,a_od_m,w90basis,kpt1-kpt2i,vc,vv,delta_k)
+				deallocate(a_od_p,a_od_m)
 				melem=vcoul1*(vc*vv+delta_k)
 			else
 				melem=vcoul1*vc*vv

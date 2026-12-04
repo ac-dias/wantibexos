@@ -26,8 +26,12 @@ subroutine eigsys(nthread,dft,systype,scs,exc,nocp,ffactor,kx,ky,kz,w90basis,nve
 	integer,dimension(nvec) :: ffactor
 
 
-	complex,dimension(w90basis,w90basis) :: htb,fermimt,ovptb,ovptb2
-	complex,dimension(w90basis,w90basis) :: hexc
+	! The N x N work arrays (N = w90basis) are allocated here, on the heap, and released as soon as they are not needed any more.
+	! As automatic arrays they were on the stack of the thread: every OpenMP thread that diagonalized a k point kept about 7 N^2
+	! complex(single) of touched stack pages (htb, ovptb, ovptb2, hexc, the temporaries of hamiltonian and overlap) for the rest of the
+	! run, and the program needed KMP_STACKSIZE of several GB at N = 7000.  Now a thread holds htb, ovptb and the autovetores of the
+	! caller while it diagonalizes, htb and autovetores while it copies the eigenvectors, and htb alone while it normalizes them.
+	complex,allocatable,dimension(:,:) :: htb,ovptb,hexc
 	
 
 	real,dimension(nvec,w90basis,w90basis) :: hopmatrices,ihopmatrices
@@ -52,11 +56,13 @@ subroutine eigsys(nthread,dft,systype,scs,exc,nocp,ffactor,kx,ky,kz,w90basis,nve
 	real,parameter :: ABSTOL=1.0e-6
 	INTEGER ::         LIWORK, LRWORK
         INTEGER  ::        INFO, LWORK,LWMAX
-        real,dimension(1 + 5*w90basis + 2*w90basis**2) :: RWORK
-        complex,dimension(2*w90basis + w90basis**2) :: WORK
-	INTEGER,dimension(3 + 5*w90basis) :: IWORK
+        real,allocatable,dimension(:) :: RWORK
+        complex,allocatable,dimension(:) :: WORK
 
 	LWMAX = (2*w90basis-1)**2
+
+	allocate(htb(w90basis,w90basis),ovptb(w90basis,w90basis))
+	allocate(RWORK(max(1,3*w90basis-2)),WORK(1))
 
 	!call OMP_SET_NUM_THREADS(nthread)
 	!call MKL_SET_NUM_THREADS(1)
@@ -70,7 +76,7 @@ subroutine eigsys(nthread,dft,systype,scs,exc,nocp,ffactor,kx,ky,kz,w90basis,nve
 		 call hamiltonian(w90basis,nvec,rvec,hopmatrices,ihopmatrices,ffactor,kx,ky,kz,htb)
 		 call overlap(w90basis,nvec,rvec,ovp,kx,ky,kz,ovptb)
 		 
-		 ovptb2 = ovptb
+			 ! (S(k) for the normalization of the eigenvectors is built again after the diagonalization, in htb)
 		
 		case default
 		
@@ -90,20 +96,18 @@ subroutine eigsys(nthread,dft,systype,scs,exc,nocp,ffactor,kx,ky,kz,w90basis,nve
 		
 		!write(*,*) "before exc"
 		
-		 call spin_exchange(w90basis,dft,systype,exc,mag,ovptb,hexc)
+			 allocate(hexc(w90basis,w90basis))
+			 call spin_exchange(w90basis,dft,systype,exc,mag,ovptb,hexc)
+			 htb = htb+hexc
+			 deallocate(hexc)
 		 
 		 !write(*,*) "after exc" 
 		 
-		
-		else
-		
-		 hexc = 0.0
 		
 		end if
 		
 	       
 
-		htb = htb+hexc!+fermimt
 
 		
   
@@ -114,6 +118,8 @@ subroutine eigsys(nthread,dft,systype,scs,exc,nocp,ffactor,kx,ky,kz,w90basis,nve
   		 LWORK = -1
       		 CALL CHEGV( 1,'Vectors', 'U', w90basis, htb, w90basis,ovptb,w90basis, energias, WORK, LWORK, RWORK, INFO )
       		 LWORK = MIN( LWMAX, INT( WORK( 1 ) ) )
+			 deallocate(WORK)
+			 allocate(WORK(LWORK))
       		 CALL CHEGV( 1,'Vectors', 'U', w90basis, htb, w90basis,ovptb,w90basis, energias, WORK, LWORK, RWORK, INFO )
 
       		 IF( INFO.GT. 0 ) THEN
@@ -159,6 +165,8 @@ subroutine eigsys(nthread,dft,systype,scs,exc,nocp,ffactor,kx,ky,kz,w90basis,nve
       		 LWORK = -1
       		CALL CHEEV( 'Vectors', 'U', w90basis, htb, w90basis, energias, WORK, LWORK, RWORK, INFO )
       		LWORK = MIN( LWMAX, INT( WORK( 1 ) ) )
+			 deallocate(WORK)
+			 allocate(WORK(LWORK))
       		!LWORK = MIN( 2*dimbse + dimbse**2, INT( WORK( 1 ) ) )
       		CALL CHEEV( 'Vectors', 'U', w90basis, htb, w90basis, energias, WORK, LWORK, RWORK, INFO  )
       		IF(INFO .GT. 0 ) THEN
@@ -167,6 +175,9 @@ subroutine eigsys(nthread,dft,systype,scs,exc,nocp,ffactor,kx,ky,kz,w90basis,nve
       		END IF   
       		
       		end select
+
+		! S(k) (CHEGV leaves its Cholesky factor in it) and the workspace are not needed for the copy of the eigenvectors
+		deallocate(ovptb,WORK,RWORK)
 
 		do i=1,w90basis
 
@@ -182,9 +193,13 @@ subroutine eigsys(nthread,dft,systype,scs,exc,nocp,ffactor,kx,ky,kz,w90basis,nve
   		
   		case ("S") 
 		
+		 ! the eigenvectors are normalized with S(k) of the same k point: htb holds nothing any more and S(k) is built in it again
+		 ! (the same sum in the same order as for the diagonalization, so the same matrix)
+		 call overlap(w90basis,nvec,rvec,ovp,kx,ky,kz,htb)
+
 		 do i = 1,w90basis
 		
-		  call normalizewf(w90basis,ovptb2,autovetores(i,:),lc)
+		  call normalizewf(w90basis,htb,autovetores(i,:),lc)
 		  
 		  !write(*,*) lc
 		
@@ -197,6 +212,8 @@ subroutine eigsys(nthread,dft,systype,scs,exc,nocp,ffactor,kx,ky,kz,w90basis,nve
 		 continue
 		 
 		end select 
+
+		deallocate(htb)
 
 		energias = energias - (efermi+fermishift)		
 		
@@ -241,7 +258,7 @@ subroutine normalizewf(w90basis,ovptb,wf,lc)
 implicit none
 integer :: w90basis,i
 complex,dimension(w90basis) :: wf
-complex,dimension(w90basis,w90basis) :: htb,fermimt,ovptb
+complex,dimension(w90basis,w90basis) :: ovptb
 complex :: lcaux
 real :: lc
 	

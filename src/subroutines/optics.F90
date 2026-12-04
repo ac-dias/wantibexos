@@ -200,6 +200,39 @@ subroutine hlm_s(kx,ky,kz,w90basis,nvec,rvec,hopmatrices,ihopmatrices,ovp,tau,&
 end subroutine hlm_s
 
 
+subroutine hlm_s_dir(idir,kx,ky,kz,w90basis,nvec,rvec,hopmatrices,ihopmatrices,ovp,tau,h,s)
+
+	implicit none
+
+	integer :: idir,i,a,b
+	integer :: w90basis,nvec
+	real :: kx,ky,kz
+	real,dimension(nvec,3) :: rvec
+	real,dimension(nvec,w90basis,w90basis) :: hopmatrices,ihopmatrices,ovp
+	real,dimension(w90basis,3) :: tau
+	complex,dimension(w90basis,w90basis) :: h,s
+	complex :: ph,hab,d
+
+	! One Cartesian component (idir = 1, 2, 3) of dH/dk and dS/dk as hlm_s builds them, h = dH/dk_idir and s = dS/dk_idir: the same
+	! elements, each with the same sum over the images in the same order as in hlm_s, so the numbers are the same, but two N x N matrices
+	! instead of six, for a caller that handles the directions one after the other (optsp_s_kall).
+	h = 0.0
+	s = 0.0
+	do i=1,nvec
+		ph = exp(cmplx(0.0,kx*rvec(i,1)+ky*rvec(i,2)+kz*rvec(i,3)))
+		do b=1,w90basis
+			do a=1,w90basis
+				d = cmplx(0.0,rvec(i,idir)+tau(b,idir)-tau(a,idir))*ph
+				hab = cmplx(hopmatrices(i,a,b),ihopmatrices(i,a,b))
+				h(a,b) = h(a,b)+d*hab
+				s(a,b) = s(a,b)+d*ovp(i,a,b)
+			end do
+		end do
+	end do
+
+end subroutine hlm_s_dir
+
+
 subroutine optsp_s(ev,vv,ec,vc,kx,ky,kz,sme,w90basis,nvec,rvec,&
 		   hopmatrices,ihopmatrices,ovp,tau,hrx,hry,hrz)
 
@@ -252,23 +285,25 @@ subroutine optsp_s_kall(nv,nc,evraw,ecraw,scs,efermi,fshift,vv,vc,kx,ky,kz,sme,w
 	complex,dimension(w90basis,nc) :: vc
 	complex,dimension(nc,nv) :: hrx,hry,hrz
 	complex,dimension(nc,nv) :: sxm,sym,szm
-	complex,dimension(:,:),allocatable :: hx,hy,hz,sx,sy,sz
+	complex,dimension(:,:),allocatable :: hm,sm
 
 	! optsp_s for all conduction/valence pairs of ONE k point:
 	!   hr_cv = <c| dH/dk - (ec+ev)/2 dS/dk |v> / (ec - ev + i sme)
 	! with ev = evraw+efermi+fshift and ec = ecraw-scs+efermi+fshift, as the caller of optsp_s passes them. dH/dk and
-	! dS/dk (hlm_s) are built once here; <c|X|v> for every pair is vc^H (X vv), two CGEMM calls per matrix.
+	! dS/dk (hlm_s_dir, one direction at a time) are built once here; <c|X|v> for every pair is vc^H (X vv), two CGEMM calls per matrix.
 
-	allocate(hx(w90basis,w90basis),hy(w90basis,w90basis),hz(w90basis,w90basis))
-	allocate(sx(w90basis,w90basis),sy(w90basis,w90basis),sz(w90basis,w90basis))
-	call hlm_s(kx,ky,kz,w90basis,nvec,rvec,hopmatrices,ihopmatrices,ovp,tau,hx,hy,hz,sx,sy,sz)
-	call sandwich_block(w90basis,nv,nc,vc,hx,vv,hrx)
-	call sandwich_block(w90basis,nv,nc,vc,hy,vv,hry)
-	call sandwich_block(w90basis,nv,nc,vc,hz,vv,hrz)
-	call sandwich_block(w90basis,nv,nc,vc,sx,vv,sxm)
-	call sandwich_block(w90basis,nv,nc,vc,sy,vv,sym)
-	call sandwich_block(w90basis,nv,nc,vc,sz,vv,szm)
-	deallocate(hx,hy,hz,sx,sy,sz)
+	! dH/dk and dS/dk of one Cartesian direction at a time (hlm_s_dir): two N x N matrices per k point instead of the six of hlm_s
+	allocate(hm(w90basis,w90basis),sm(w90basis,w90basis))
+	call hlm_s_dir(1,kx,ky,kz,w90basis,nvec,rvec,hopmatrices,ihopmatrices,ovp,tau,hm,sm)
+	call sandwich_block(w90basis,nv,nc,vc,hm,vv,hrx)
+	call sandwich_block(w90basis,nv,nc,vc,sm,vv,sxm)
+	call hlm_s_dir(2,kx,ky,kz,w90basis,nvec,rvec,hopmatrices,ihopmatrices,ovp,tau,hm,sm)
+	call sandwich_block(w90basis,nv,nc,vc,hm,vv,hry)
+	call sandwich_block(w90basis,nv,nc,vc,sm,vv,sym)
+	call hlm_s_dir(3,kx,ky,kz,w90basis,nvec,rvec,hopmatrices,ihopmatrices,ovp,tau,hm,sm)
+	call sandwich_block(w90basis,nv,nc,vc,hm,vv,hrz)
+	call sandwich_block(w90basis,nv,nc,vc,sm,vv,szm)
+	deallocate(hm,sm)
 
 	do v=1,nv
 		ev = evraw(v)+efermi+fshift

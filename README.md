@@ -21,6 +21,11 @@ cores allocated to the calculation.
 For memory problems during parallel run, please export the following environment variable:
 export KMP_STACKSIZE=XXXmb, being XXX the amount of virtual RAM per thread, I suggest something around 300mb, but for some situations, more could be necessary.
 
+The N x N work arrays of the diagonalization of H(k), of the optical transitions and of the BSE matrix elements (N = number of basis
+functions) are on the heap, so the stack that a thread needs does not grow with N for DFT= S runs with the centre phases or form factors
+of the default input: a 4x4 supercell (N = 3104) runs with `KMP_STACKSIZE=100mb`, where the build before needed more than 500 MB per
+thread.  The spin exchange (`SPIN_EXC=` different from 0) and the `BSE_CENTER_FILE=` path of the optical transitions still keep N x N arrays on the stack.
+
 BSE Hamiltonian restart
 -----------------------
 
