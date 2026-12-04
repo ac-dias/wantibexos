@@ -747,7 +747,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	ipa_t = 0.0d0
 	allocate(eigt(nc+nv,ngkpt))
 	eigt = 0.0
-	allocate(eaux(w90basis),vaux(w90basis,w90basis))
+	allocate(eaux(w90basis))
 	if (Node == 0) then
 		write(300,"(A,I0,A,I0,A,I0,A)") ' IPA: ',ngkpt,' k points, shared between ',Nodes,' MPI ranks of ',nthreads,' threads'
 		call flush(300)
@@ -756,6 +756,9 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	!$omp parallel do default(shared) private(i,j,l,h,eaux,vaux) reduction(min:egap)
 	do i=kfirst,klast
+		! vaux (the eigenvectors of one k point, N x N) on the heap and only for the k point in hand: a private copy of an allocatable array
+		! sits on the stack of the thread for the whole run (and needs KMP_STACKSIZE of N^2 x 8 bytes)
+		allocate(vaux(w90basis,w90basis))
 
 #ifdef MKL
         call MKL_SET_NUM_THREADS(1)
@@ -835,10 +838,12 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			end do
 
 	
+
+		deallocate(vaux)
 	end do
 	!$omp end parallel do
 
-	deallocate(eaux,vaux)
+	deallocate(eaux)
 	ipa_t(1) = omp_get_wtime()-ipa_tw
 
 	! BSE_REAL: the vectors of the self-conjugate k points (k = -k + G): real vectors (T^2 = +1, bse_realbasis), or Kramers

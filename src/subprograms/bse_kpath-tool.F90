@@ -399,7 +399,7 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		end if
 	end if
 
-	allocate(eaux(w90basis),vaux(w90basis,w90basis))
+	allocate(eaux(w90basis))
 	! Store the orbital index first; BSE eigenvector sections are then contiguous.
 	allocate(energy(ngkpt,nc+nv),vector(w90basis,nc+nv,ngkpt))
 
@@ -408,6 +408,9 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	!$omp parallel do default(shared) private(i,eaux,vaux,j,l,h)
 	do i=1,ngkpt
+		! vaux (the eigenvectors of one k point, N x N) on the heap and only for the k point in hand: a private copy of an allocatable array
+		! sits on the stack of the thread for the whole run (and needs KMP_STACKSIZE of N^2 x 8 bytes)
+		allocate(vaux(w90basis,w90basis))
 
 #ifdef MKL
 		call MKL_SET_NUM_THREADS(1)
@@ -461,10 +464,12 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			end do
 
 	
+
+		deallocate(vaux)
 	end do
 	!$omp end parallel do
 
-	deallocate(eaux,vaux)
+	deallocate(eaux)
 	
 	if (dft .eq. "S") then
 	
@@ -531,7 +536,7 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 				      rlat(1,:),rlat(2,:),rlat(3,:),qpt)
 
 
-		allocate(eaux(w90basis),vaux(w90basis,w90basis))
+		allocate(eaux(w90basis))
 
 		allocate(energyq(ngkpt,nc+nv),vectorq(w90basis,nc+nv,ngkpt))
 
@@ -540,6 +545,7 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	!$omp parallel do default(shared) private(i2,j,l,h,eaux,vaux)
 		do i2=1,ngkpt
+			allocate(vaux(w90basis,w90basis))
 
             !write(*,*) i2
 #ifdef MKL
@@ -593,6 +599,8 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 
 	
+
+			deallocate(vaux)
 		end do
 	!$omp end parallel do 
 	
@@ -621,7 +629,7 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			end do
 		end do
 
-		deallocate(eaux,vaux)
+		deallocate(eaux)
 
 
 		! BSE_FF: the overlaps of the BSE bands at k and at k+Q from F(R; 0)

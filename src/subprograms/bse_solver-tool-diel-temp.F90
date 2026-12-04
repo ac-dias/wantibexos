@@ -582,7 +582,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	ipa_t = 0.0d0
 	allocate(eigt(nc+nv,ngkpt))
 	eigt = 0.0
-	allocate(eaux(w90basis),vaux(w90basis,w90basis))
+	allocate(eaux(w90basis))
 	if (Node == 0) then
 		write(300,"(A,I0,A,I0,A,I0,A)") ' IPA: ',ngkpt,' k points, shared between ',Nodes,' MPI ranks of ',nthreads,' threads'
 		call flush(300)
@@ -605,6 +605,9 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	!$omp parallel do default(shared) private(i,j,l,h,eaux,vaux) reduction(min:egap)
 	do i=kfirst,klast
+		! vaux (the eigenvectors of one k point, N x N) on the heap and only for the k point in hand: a private copy of an allocatable array
+		! sits on the stack of the thread for the whole run (and needs KMP_STACKSIZE of N^2 x 8 bytes)
+		allocate(vaux(w90basis,w90basis))
 
 		call eigsys(nthreads,dft,systype,scs+tcor,exc,nocpk(i),ffactor,kpt(i,1),kpt(i,2),kpt(i,3),w90basis,nvec,&
 			    rlat,rvec,hopmatrices,&
@@ -640,6 +643,8 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			end do
 
 	
+
+		deallocate(vaux)
 	end do
 	!$omp end parallel do
 
@@ -656,7 +661,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
         
 #endif
 
-	deallocate(eaux,vaux)
+	deallocate(eaux)
 	ipa_t(1) = omp_get_wtime()-ipa_tw
 
 	! every rank receives the band indices, energies and eigenvectors of the k points of the other ranks, and the smallest direct gap
