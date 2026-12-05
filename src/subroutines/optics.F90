@@ -214,8 +214,11 @@ subroutine hlm_s_dir(idir,kx,ky,kz,w90basis,nvec,rvec,hopmatrices,ihopmatrices,o
 	complex :: ph,hab,d
 
 	! One Cartesian component (idir = 1, 2, 3) of dH/dk and dS/dk as hlm_s builds them, h = dH/dk_idir and s = dS/dk_idir: the same
-	! elements, each with the same sum over the images in the same order as in hlm_s, so the numbers are the same, but two N x N matrices
-	! instead of six, for a caller that handles the directions one after the other (optsp_s_kall).
+	! elements, each with the same sum over the images in the same order as in hlm_s, so the numbers are the same up to the rounding of the
+	! compiled arithmetic (ifx may group the products of an image differently for one direction than for three: the oscillator strengths
+	! ipa_oscf/bse_oscf of the unit-cell Q=0 BSE differ from the six-array build by up to 4e-5 of their largest value, the exciton energies
+	! not at all, and the supercells of the memory tests came out byte-identical), but two N x N matrices instead of six, for a caller that
+	! handles the directions one after the other (optsp_s_kall).
 	h = 0.0
 	s = 0.0
 	do i=1,nvec
