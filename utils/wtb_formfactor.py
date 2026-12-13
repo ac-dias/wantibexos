@@ -80,7 +80,9 @@ def direct_q(lat, mesh):
 
 def exchange_g(lat, ecut):
     """crystal coordinates (integers) of the G != 0 with hbar^2 G^2/2m <= ecut,
-    by length"""
+    by length; the cutoff has a relative tolerance of 1e-6, so that a cutoff on
+    a shell keeps the whole star of a lattice symmetric to that precision (the
+    run itself selects among these G with a tolerance of 1e-5)"""
     if ecut <= 0:
         return np.zeros((0, 3))
     B = recip(lat)
@@ -88,7 +90,7 @@ def exchange_g(lat, ecut):
     n = [int(np.ceil(gmax / np.linalg.norm(b))) + 1 for b in B]
     h = np.array(np.meshgrid(*[np.arange(-m, m + 1) for m in n], indexing="ij")).reshape(3, -1).T
     g2 = np.sum((h @ B) ** 2, axis=1)
-    keep = (g2 > 1e-12) & (HB2M2 * g2 <= ecut * (1 + 1e-12))
+    keep = (g2 > 1e-12) & (HB2M2 * g2 <= ecut * (1 + 1e-6))
     h, g2 = h[keep], g2[keep]
     return h[np.lexsort((h[:, 2], h[:, 1], h[:, 0], np.round(g2, 9)))].astype(float)
 
