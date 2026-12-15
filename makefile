@@ -27,6 +27,7 @@ SUBROUTINE_NAMES := \
     sym_orbitals \
     sym_irreps \
     sym_model \
+    sym_ipa \
     sym_checks \
     bse_formfactor \
     bse_fastkernel \
@@ -99,7 +100,8 @@ $(BUILD_DIR)/subroutines/coulomb_pot.o: $(BUILD_DIR)/subroutines/dielectric_mode
 SYM_OBJ := $(BUILD_DIR)/subroutines
 $(SYM_OBJ)/sym_model.o: $(addprefix $(SYM_OBJ)/,sym_spglib.o sym_orbitals.o sym_irreps.o \
     bse_symmetry.o bse_q_optics.o bse_formfactor.o bse_realbasis.o)
-$(SYM_OBJ)/sym_checks.o: $(SYM_OBJ)/sym_model.o $(SYM_OBJ)/bse_fastkernel.o
+$(SYM_OBJ)/sym_ipa.o: $(SYM_OBJ)/sym_model.o
+$(SYM_OBJ)/sym_checks.o: $(SYM_OBJ)/sym_ipa.o $(SYM_OBJ)/bse_fastkernel.o
 $(SYM_OBJ)/bse_subs.o $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(SYM_OBJ)/sym_model.o
 $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(SYM_OBJ)/bse_symmetry.o
 
@@ -275,8 +277,13 @@ test-symmetry: test-sym-models $(addprefix $(BUILD_DIR)/tests/test_sym_,offsets.
 	$(PYTHON) tests/test_sym_orbitals_models.py --exe $(BUILD_DIR)/tests/test_sym_orbitals.x
 	$(PYTHON) tests/test_sym_irreps.py --exe $(BUILD_DIR)/tests/test_sym_irreps.x
 
-test-bse-sym: $(MAIN_EXEC) $(BIN_DIR)/wtb_symmetry.x
-	$(PYTHON) tests/test_bse_sym_app.py $(MAIN_EXEC) --utility $(BIN_DIR)/wtb_symmetry.x
+$(BUILD_DIR)/tests/test_sym_ipa.x: tests/test_sym_ipa.F90 $(LIB_FILE) makefile.inc
+	@mkdir -p $(dir $@)
+	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)
+
+test-bse-sym: $(MAIN_EXEC) $(BIN_DIR)/wtb_symmetry.x $(BUILD_DIR)/tests/test_sym_ipa.x
+	$(PYTHON) tests/test_bse_sym_app.py $(MAIN_EXEC) --utility $(BIN_DIR)/wtb_symmetry.x \
+	    --ipa-driver $(BUILD_DIR)/tests/test_sym_ipa.x
 
 .PHONY: test-v1dt
 test-v1dt: $(BUILD_DIR)/tests/test_v1dt.x

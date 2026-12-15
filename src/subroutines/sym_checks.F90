@@ -1,14 +1,13 @@
 module sym_checks
-	! Phase 1 uses the unreduced IPA, including energies on both sides of
-	! each requested window. No diagonalizer or spectrum output is needed.
+	! The IPA reconstructs every star before testing the full-mesh observables.
 	use input_variables
 	use hamiltonian_input_variables
 	use sym_model
 	use sym_irreps, only: si_decompose,si_maxop
-	use sym_orbitals, only: so_apply_ug
+	use sym_ipa, only: bands,irreducible_ipa,transform_states,optical
 	use bse_formfactor, only: ff_data,ff_mesh_check,ff_overlap_check,ff_exchange_setup,ff_destroy
 	use bse_fastkernel, only: fk_setup,fk_active,fk_free
-	use bse_q_optics, only: rmn_data,rmn_dfts_dipoles
+	use bse_q_optics, only: rmn_data
 	use omp_lib, only: omp_set_num_threads
 	use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 #ifdef MPI
@@ -19,12 +18,6 @@ module sym_checks
 	public :: sym_run
 	integer,parameter :: max_full=2048
 	real(8),parameter :: tol=1.d-4
-	type bands
-		integer :: nk,nb,nt
-		real,allocatable :: k(:,:),e(:,:)
-		complex,allocatable :: v(:,:,:)
-		integer,allocatable :: st(:,:)
-	end type
 contains
 	subroutine sym_run(standalone,node,nodes)
 		logical,intent(in) :: standalone
@@ -62,7 +55,7 @@ contains
 #endif
 		if (.not.standalone.and.bse_sym_check=='FULL'.and.product(ngrid)*nv*nc>max_full) &
 			call sym_fail('FULL requires at most 2048 transitions')
-		call full_ipa(b,node,nodes)
+		call irreducible_ipa(s,b,node,nodes)
 		call check_bands(s,b,rmn,ff,standalone,node,nodes)
 		if (node/=0) return
 		call sym_note('BSE_SYM check completed before the BSE solve')
@@ -70,80 +63,6 @@ contains
 			call sym_open_log(6)
 			close(300)
 		end if
-	end subroutine
-
-	subroutine full_ipa(b,node,nodes)
-		type(bands),intent(out) :: b
-		integer,intent(in) :: node,nodes
-		integer :: first,last,i,j,n,nk,lo,hi,ierr
-		integer,allocatable :: occ(:),st(:,:)
-		real,allocatable :: e(:,:)
-		complex,allocatable :: v(:,:)
-		logical :: safev(w90basis),safec(w90basis),gap
-		real,parameter :: degen=1.e-4
-		character(512) :: line
-		n=w90basis
-		nk=product(ngrid)
-		b%nk=nk
-		b%nb=nv+nc
-		b%nt=nv*nc
-		if (b%nb>n.or.nocpf>=n) call sym_fail('C8: invalid band window or NOCPF')
-		allocate(occ(nk),e(n,nk),v(n,n),b%k(nk,3),b%e(b%nb,nk),b%v(n,b%nb,nk))
-		call monhkhorst_pack(ngrid(1),ngrid(2),ngrid(3),mshift,rlat(1,:),rlat(2,:),rlat(3,:),b%k)
-		call ipa_kblock(nodes,node,nk,first,last)
-		occ=n
-		do i=first,last
-			call eigsys(nthreads,dft,systype,scs,exc,occ(i),ffactor,b%k(i,1),b%k(i,2),b%k(i,3),n,nvec, &
-				rlat,rvec,hopmatrices,ihopmatrices,ovp,efermi,e(:,i),v,nocpf,fermishift,mag)
-			lo=occ(i)-nv+1
-			hi=occ(i)+nc
-			if (lo>=1.and.hi<=n) b%v(:,:,i)=transpose(v(lo:hi,:))
-		end do
-#ifdef MPI
-		if (nodes>1) then
-			call ipa_share_kblocks_integer(occ,nk,MPI_COMM_WORLD,ierr)
-			call ipa_share_kblocks_real(e,n,nk,MPI_COMM_WORLD,ierr,1048576)
-			call ipa_share_kblocks_complex(b%v,n*b%nb,nk,MPI_COMM_WORLD,ierr,1048576)
-		end if
-#endif
-		if (node/=0) return
-		if (.not.all(ieee_is_finite(e))) call sym_fail('C8: nonfinite eigenvalues')
-		safev=.true.
-		safec=.true.
-		gap=.true.
-		do i=1,nk
-			j=occ(i)
-			safev(j+1:)=.false.
-			safec(n-j+1:)=.false.
-			if (j<=0.or.j>=n) then
-				gap=.false.
-				cycle
-			end if
-			if (nv<=j.and.nc<=n-j) b%e(:,i)=e(j-nv+1:j+nc,i)
-			e(j+1:,i)=e(j+1:,i)-scs
-			if (e(j+1,i)-e(j,i)<=degen) gap=.false.
-			do lo=1,j-1
-				if (e(j-lo+1,i)-e(j-lo,i)<=degen) safev(lo)=.false.
-			end do
-			do hi=1,n-j-1
-				if (e(j+hi+1,i)-e(j+hi,i)<=degen) safec(hi)=.false.
-			end do
-		end do
-		if (.not.gap.or..not.safev(nv).or..not.safec(nc)) then
-			if (.not.gap) call sym_fail('C8: valence-conduction degeneracy or empty window. No safe windows on this mesh')
-			do i=1,n,32
-				write(line,'(a,32(1x,i0))') 'C8 safe NV',pack([(j,j=i,min(i+31,n))],safev(i:min(i+31,n)))
-				call sym_note(line)
-				write(line,'(a,32(1x,i0))') 'C8 safe NC',pack([(j,j=i,min(i+31,n))],safec(i:min(i+31,n)))
-				call sym_note(line)
-			end do
-			call sym_fail('C8: window cuts a degenerate multiplet or exceeds the basis')
-		end if
-		allocate(st(nk*b%nt,4))
-		call quantumnumbers2(n,nk,nc,nv,occ,occ,st)
-		b%st=transpose(st)
-		write(line,'(a,i0,a,i0,a,i0)') 'Full IPA k points ',nk,' ranks ',nodes,' transitions ',nk*b%nt
-		call sym_note(line)
 	end subroutine
 
 	subroutine sewing(s,b,ig,k,kp,d,err)
@@ -154,21 +73,9 @@ contains
 		real(8),intent(inout) :: err
 		complex :: sk(w90basis,w90basis)
 		complex(8) :: uc(w90basis,b%nb),test(b%nb,b%nb)
-		integer :: h,j
+		integer :: j
 		call overlap(w90basis,nvec,rvec,ovp,b%k(kp,1),b%k(kp,2),b%k(kp,3),sk)
-		if (ig==0) then
-			uc=conjg(b%v(:,:,k))
-			if (s%basis%soc) then
-				h=w90basis/2
-				uc(:h,:)=conjg(b%v(h+1:,:,k))
-				uc(h+1:,:)=-conjg(b%v(:h,:,k))
-			end if
-		else
-			associate(o=>s%op(s%ids(ig)))
-			call so_apply_ug(s%basis,o%block,matmul(transpose(s%lat),dble(o%off)),matmul(o%r,dble(b%k(k,:))), &
-				b%nb,cmplx(b%v(:,:,k),kind=8),uc)
-			end associate
-		end if
+		call transform_states(s,b,ig,k,uc)
 		d=matmul(conjg(transpose(b%v(:,:,kp))),matmul(sk,uc))
 		if (.not.all(ieee_is_finite(abs(d)))) call sym_fail('C8: nonfinite sewing matrix')
 		d(:nv,nv+1:)=0
@@ -189,34 +96,6 @@ contains
 				o((i-1)*nv+1:i*nv,(j-1)*nv+1:j*nv)=d(nv+i,nv+j)*conjg(d(:nv,:nv))
 			end do
 		end do
-	end subroutine
-
-	subroutine optical(b,rmn,dip)
-		type(bands),intent(in) :: b
-		type(rmn_data),intent(in) :: rmn
-		complex(8),allocatable,intent(out) :: dip(:,:,:)
-		real,allocatable :: dmat(:,:,:,:)
-		complex :: vert(nc,nv,3)
-		integer :: i,j
-		logical :: ok
-		character(512) :: msg
-		if (rmn%nrpts>0) then
-			allocate(dmat(nvec,w90basis,w90basis,3))
-			call rmn_dfts_dipoles(rmn,w90basis,nvec,rvec,rlat,ovp,sym_centres,dmat,ok,msg)
-			if (.not.ok) call sym_fail('C9: '//msg)
-		end if
-		allocate(dip(b%nt,3,b%nk))
-		do i=1,b%nk
-			call optsp_s_kall(nv,nc,b%e(:nv,i),b%e(nv+1:,i),scs,efermi,fermishift,b%v(:,:nv,i),b%v(:,nv+1:,i), &
-				b%k(i,1),b%k(i,2),b%k(i,3),sme,w90basis,nvec,rvec,hopmatrices,ihopmatrices,ovp,sym_centres, &
-				vert(:,:,1),vert(:,:,2),vert(:,:,3))
-			if (allocated(dmat)) call optdip_s_kall(nv,nc,b%e(:nv,i),b%e(nv+1:,i),scs,sme,b%v(:,:nv,i),b%v(:,nv+1:,i), &
-				b%k(i,1),b%k(i,2),b%k(i,3),w90basis,nvec,rvec,dmat,vert(:,:,1),vert(:,:,2),vert(:,:,3))
-			do j=1,3
-				dip(:,j,i)=reshape(transpose(vert(:,:,j)),[b%nt])
-			end do
-		end do
-		if (.not.all(ieee_is_finite(abs(dip)))) call sym_fail('C9: nonfinite optical vertex')
 	end subroutine
 
 	subroutine kernel_block(b,rmn,ff,k,l,h)

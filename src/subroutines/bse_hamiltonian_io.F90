@@ -284,6 +284,44 @@ subroutine ipa_share_kblocks_complex(values,per_k,nk,comm,mpierror,block_element
 end subroutine ipa_share_kblocks_complex
 
 
+subroutine ipa_share_klist_complex(values,per_k,nk,nrep,reps,comm,mpierror,block_elements)
+	! Each rank owns a consecutive range of positions in reps, but the
+	! coefficients are already stored at their full-mesh indices. Send only
+	! these columns, coalescing consecutive k without a second packed copy.
+	use mpi
+	implicit none
+	complex :: values(*)
+	integer(8),intent(in) :: per_k
+	integer,intent(in) :: nk,nrep,reps(nrep),comm,block_elements
+	integer,intent(out) :: mpierror
+	integer :: nranks,r,k1,k2,i,j
+	integer(8) :: first,nelem
+
+	call MPI_Comm_size(comm,nranks,mpierror)
+	if (mpierror/=MPI_SUCCESS) return
+	if (any(reps<1).or.any(reps>nk).or.per_k<=0) then
+		mpierror=MPI_ERR_ARG
+		return
+	end if
+	do r=0,nranks-1
+		call ipa_kblock(nranks,r,nrep,k1,k2)
+		i=k1
+		do while (i<=k2)
+			j=i
+			do while (j<k2)
+				if (reps(j+1)/=reps(j)+1) exit
+				j=j+1
+			end do
+			first=int(reps(i)-1,8)*per_k+1
+			nelem=int(j-i+1,8)*per_k
+			call bse_mpi_bcast_complex_blocks(values(first),nelem,r,comm,mpierror,block_elements)
+			if (mpierror/=MPI_SUCCESS) return
+			i=j+1
+		end do
+	end do
+end subroutine ipa_share_klist_complex
+
+
 subroutine ipa_share_kblocks_real(values,per_k,nk,comm,mpierror,block_elements)
 
 	use mpi

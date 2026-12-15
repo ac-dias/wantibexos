@@ -119,6 +119,7 @@ def main():
     parser.add_argument('executable', type=Path)
     parser.add_argument('--utility', type=Path)
     parser.add_argument('--other-utility', type=Path, help='compare spglib and built-in operation maps')
+    parser.add_argument('--ipa-driver', type=Path, help='compare with direct IPA on every rank')
     parser.add_argument('--model', type=Path, action='append', default=[], help='optional raw SIESTA model directory')
     parser.add_argument('--mpiexec', type=Path)
     parser.add_argument('--ranks', type=int, default=2)
@@ -126,6 +127,8 @@ def main():
     exe = args.executable.resolve(strict=True)
     root = Path(tempfile.mkdtemp(prefix='wtb-sym-app-'))
     count = 0
+    errors = []
+    ipa = args.ipa_driver.resolve(strict=True) if args.ipa_driver else None
 
     def run(name='hbn', *, model=None, variant=None, ff=None, reject=None, utility=None, solve=False, **overrides):
         nonlocal count
@@ -157,7 +160,8 @@ def main():
             if variant == 'permute':
                 fixture.atoms.reverse()
             change = defect(variant) if isinstance(variant, (float, complex)) or variant == 'sign' else None
-            info = M.write_model(fixture, work, soc=soc, perturb=change, basis_lm=variant != 'nolabel')
+            info = M.write_model(fixture, work, soc=soc, perturb=change, basis_lm=variant != 'nolabel',
+                                 scissor=.25 if variant == 'scissor' else 0.)
             options['NOCPF'] = info['nocpf']
             if variant in ('swap', 'dipole', 'zeeman'):
                 change_file(work, variant)
@@ -172,8 +176,8 @@ def main():
         cmd = [utility.resolve(strict=True) if utility else exe]
         if args.mpiexec and not utility:
             cmd = [args.mpiexec.resolve(strict=True), '-n', str(args.ranks), *cmd]
-        proc = subprocess.run(cmd, cwd=work, input=inp, text=True, capture_output=True, timeout=180,
-                              env=dict(os.environ, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1'))
+        env = dict(os.environ, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS=str(options['NTHREADS']))
+        proc = subprocess.run(cmd, cwd=work, input=inp, text=True, capture_output=True, timeout=180, env=env)
         text = proc.stdout
         (work / 'run.log').write_text(text+proc.stderr)
         out = work / 'out'
@@ -189,12 +193,30 @@ def main():
                 assert len(e) == mesh**(3 if is3 else 2)*nv*nc and all(map(math.isfinite, e)), work
                 return e
             assert 'BSE_SYM check completed' in text, (work, text[-350:], proc.stderr[-180:])
+            nk, pg, grey = map(int, re.search(r'C5 mesh (\d+) irreducible k (\d+) with T (\d+)', text).groups())
+            tr = (options['BSE_SYM'] == 'ALL' or options.get('BSE_REAL') == 'T') and 'C4T failed' not in text
+            stats = re.search(r'IPA eigsys (\d+) of (\d+) k points, spatial images (\d+) '
+                              r'time-reversed images (\d+) ranks (\d+)', text)
+            assert stats, (work, text[-400:])
+            nrep, total, spatial, reversed_k, ranks = map(int, stats.groups())
+            assert nrep == (grey if tr else pg) and nrep + spatial + reversed_k == total == nk, work
+            assert (reversed_k > 0) == (tr and grey < pg), work
+            assert ranks == (args.ranks if args.mpiexec and not utility else 1), work
             if utility:
                 assert 'C7 ' not in text and 'C9 ' not in text and 'C1 map' in text
             else:
                 report = (out / 'log_bse_optics.dat').read_text()
                 assert 'C10 classes' in report and 'C8 max sewing' in report and 'C9 optical' in report
                 assert ('C7 FULL' if options['BSE_SYM_CHECK'] == 'FULL' else 'C7 sampled') in report
+                if ipa:
+                    ref = subprocess.run([*cmd[:-1], ipa], cwd=work, input=inp, text=True, capture_output=True,
+                                         timeout=180, env=env)
+                    (work / 'ipa.log').write_text(ref.stdout + ref.stderr)
+                    passed = f'sym_ipa: PASS on {ranks} ranks, eigsys {nrep} of {nk}'
+                    assert ref.returncode == 0 and passed in ref.stdout, (work, ref.stdout[-450:], ref.stderr[-250:])
+                    values = re.search(r'IPA reference errors .+?\) (.+)', ref.stdout)[1].split()
+                    assert len(values) == 5
+                    errors.append(list(map(float, values)))
         return text
 
     def group_order(text):
@@ -236,11 +258,26 @@ def main():
             assert 'irreducible k 14 with T 14' in text and blocks['E1u'] == 37, blocks
         assert 'C9 warning' not in text
         print(folder, mesh, 'x', mesh, 'blocks', blocks)
+        if name == 'hbn':
+            assert 'IPA eigsys 64 of 324 ' in run(name, model=folder, NGX=mesh, NGY=mesh, BSE_SYM='PG',
+                                                 BSE_SYM_CHECK='T', NTHREADS=2)
 
     case = root / '001-hbn'
     mem = subprocess.check_output([sys.executable, ROOT / 'utils/bse_memory_estimate.py', case / 'input.dat',
                                    '--symmetry-log', case / 'out/log_bse_optics.dat'], text=True)
     assert 'Largest predicted block' in mem and 'Full-matrix check cache' in mem
+    assert 'IPA diagonalizations: 4 of 16' in mem and 'Full-mesh IPA band vectors per rank' in mem
+    assert 'IPA eigsys 16 of 16 ' in run(BSE_SYM='PG', BSE_SYM_GROUP='"1"')
+    assert 'IPA eigsys 1 of 1 ' in run(NGX=1, NGY=1, NTHREADS=2)
+    assert 'IPA eigsys 10 of 16 ' in run('hbn-soc', BSE_SYM_GROUP='"1"', NTHREADS=2)
+    assert 'with T 0 ' in run(SHIFT_1=.13, BSE_SYM='PG')
+    shifted = run(variant='scissor', NTHREADS=2)
+
+    def gap(text):
+        return float(re.search(r'IPA direct gap \(eV\)\s+(\S+)', text)[1])
+
+    assert abs(gap(run(NOCPF=0)) - gap(base)) < 1.e-5
+    assert abs(gap(shifted) - gap(base) - .25) < 1.e-5
     assert 'C9 warning' not in run(BSE_CENTER_FILE='""')
     assert 'exchange G count 0' in run(ff='direct')
     assert 'exchange G count 6' in run(ff='exchange')
@@ -305,6 +342,9 @@ def main():
                 assert summary(first) == summary(other), name
                 maps = lambda s: [line for line in s.splitlines() if line.startswith('C1 map')]
                 assert maps(first) == maps(other), name
+    if errors:
+        print(f'IPA reference ({len(errors)} runs), max errors (E gap unitary ED-DE dipole):',
+              *(f'{max(col):.4e}' for col in zip(*errors)))
     print(f'bse_sym_app: PASS ({count} runs), artifacts in {root}')
 
 

@@ -636,8 +636,8 @@ BSE_SYM_CHECK= T
 ```
 
 The run writes the report to standard output and `OUTPUT/log_bse_optics.dat`, then stops before the BSE solve.
-It uses the full IPA mesh. `T` samples up to 20 k-point pairs, including zone faces, and tests the complete
-valence–conduction blocks at those pairs. `FULL` checks both triangles of the entire matrix and accepts up to
+`T` samples up to 20 k-point pairs, including zone faces, and tests the complete valence–conduction
+blocks at those pairs. `FULL` checks both triangles of the entire matrix and accepts up to
 2048 transitions. Only `FULL` caches that matrix, using 16 bytes per element on rank zero. The fast kernel,
 `BSE_FF` and `BSE_FF_EXCHANGE` use the same matrix elements as the optical solver.
 
@@ -651,6 +651,17 @@ valence–conduction blocks at those pairs. `FULL` checks both triangles of the 
 | `BSE_SYM_HTOL` | `5e-3` | Maximum raw matrix discrepancy in eV for H. S and position tolerances scale by their largest entry, with a scale of at least one. |
 | `BSE_SYM_STRICT` | `F` | Refuse failed requested operations, failed time reversal or optical checks. Limit the matrix tolerance to at most `1e-5` before scaling to expose small perturbations. |
 | `BSE_SYM_AVERAGE` | `F` | With `NONE` or `TR` and `BSE= T`, run the existing full solver on the in-memory projected model. |
+
+For the IPA, `PG` diagonalizes H and S once per spatial star. `ALL` also pairs stars related by time reversal
+when C4T passes. A failure at C4T falls back to the spatial list unless strict. C7T checks the kernel later.
+MPI ranks divide the representative list and share those eigenvectors, energies and occupations. Each rank
+then reconstructs the full mesh in its original order, using the orbital rotations and Bloch phases for spatial
+images and the spin flip for time-reversed spinors. The optical routines evaluate all three dipoles at every k.
+The transition count and storage for the band vectors still scale with the full mesh.
+
+The `IPA eigsys` line gives the number of diagonalizations, the full mesh size and how many points each
+symmetry supplied. The direct gap includes the scissor shift. The `NONE` and `TR` reference solves, including
+`BSE_SYM_AVERAGE= T`, still diagonalize at every k.
 
 The basis file needs species, centres, l and m in orbital order. Spinors use the SIESTA spin-major layout.
 `BSE_CENTER_FILE` supplies the optional position matrix. The check rejects finite temperature, q paths,
@@ -669,7 +680,7 @@ It can remove small physical terms. The log gives the maximum change to each mat
 * **C10** gives the multiplicity of each irrep, dimension, Frobenius–Schur indicator, vector content, parity
   counts and projected block storage and work. The sum of dimension times multiplicity must equal the number
   of transitions. `python3 utils/bse_memory_estimate.py input.dat --symmetry-log out/log_bse_optics.dat`
-  reads these sizes. Use `--symmetry check` or `--symmetry full` for estimates before a run.
+  reads these sizes and the IPA count. Use `--symmetry check` or `--symmetry full` for estimates before a run.
 
 With the same symmetry options, `bin/wtb_symmetry.x` runs C1–C5 and C10 and prints site permutations and
 integer offsets. It computes the band subspaces needed for C10. It omits kernel restrictions and optical checks,
@@ -682,9 +693,13 @@ writes new files in `model/sym` and a JSON report. Omit `--ff` for models withou
 contain complete Q stars, including opposite vectors and tied images. `--check` only measures the input.
 
 From a scratch copy, `make test-symmetry` runs the model and Fortran driver tests, `make test-sym-full` runs
-the Python round trips and `make test-bse-sym` runs application checks. The latter two use `PYTHON` from the
-make command if set. Pass `--model DIR` to `tests/test_sym_roundtrip.py` or `tests/test_bse_sym_app.py` to also
-check a SIESTA h-BN or graphene directory with `tb-NP.bin`, `basis_set-NP` and `tb-NP_r.dat`.
+the Python round trips and `make test-bse-sym` runs application checks. The last target also compares the
+reconstructed IPA with a direct diagonalization at every k of the same projected model. It checks occupations,
+energies, the gap, the band subspaces in the overlap metric and the three dipoles in a common band gauge.
+Set `PYTHON` on the make command if needed. Pass `--model DIR` to `tests/test_sym_roundtrip.py` or
+`tests/test_bse_sym_app.py` to also check a SIESTA h-BN or graphene directory with `tb-NP.bin`, `basis_set-NP`
+and `tb-NP_r.dat`. When running the application script directly, add `--ipa-driver build/tests/test_sym_ipa.x`
+for the full-mesh comparison on each rank.
 
 Input file format
 -----------------

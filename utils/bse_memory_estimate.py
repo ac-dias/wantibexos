@@ -441,13 +441,18 @@ def print_symmetry_estimate(nk: int, nc: int, nv: int, model: HamiltonianInfo, p
     dim = nk * nc * nv
     n, nr = model.basis, model.nvec
     nb, nt = nv + nc, nv * nc
-    ng, images = None, None
+    ng, images, nrep = None, None, None
     if mode == "full" and dim > 2048:
         raise ValueError("FULL accepts at most 2048 transitions")
     print(f"\nBSE symmetry diagnostics ({mode})")
     if report:
         text = report.read_text(encoding="utf-8")
         size = re.search(r"C5 mesh (\d+) ", text)
+        ipa = re.search(r"IPA eigsys (\d+) of (\d+) k points", text)
+        if ipa:
+            nrep = int(ipa[1])
+            if not 1 <= nrep <= nk or int(ipa[2]) != nk:
+                raise ValueError("incompatible IPA mesh in symmetry report")
         group = re.search(r"Usable group \S+ order (\d+)", text)
         vectors = re.search(r"C4 average change .* images (\d+)", text)
         fast = re.search(r"C7 fast \S+ images (\d+)", text)
@@ -467,6 +472,11 @@ def print_symmetry_estimate(nk: int, nc: int, nv: int, model: HamiltonianInfo, p
     projection = 16 * fields * n**2 * (model.nvec + nr)
     dense = 16 * dim**2 if mode == "full" else 0
     print(f"  H/S/position projection on rank zero (estimated image support): {human_bytes(projection)}")
+    # Without a report the subgroup and the result of the time-reversal check are unknown.
+    print(f"  IPA diagonalizations: {nrep} of {nk}" if nrep else f"  IPA diagonalizations: at most {nk}")
+    windows = (nrep or nk) * (n * REAL_BYTES + 2 * INTEGER_BYTES)
+    print(f"  Temporary IPA energies, occupations and indices per rank: {human_bytes(windows)}")
+    print(f"  Full-mesh IPA energies and occupations per rank: {human_bytes(nk * (nb * REAL_BYTES + INTEGER_BYTES))}")
     print(f"  Full-mesh IPA band vectors per rank: {human_bytes(COMPLEX_BYTES * n * nb * nk)}")
     print(f"  Sewing matrices for one operation per rank: {human_bytes(16 * nb**2 * nk)}")
     print(f"  Optical vertices and four transition blocks on rank zero: {human_bytes(16 * (3*dim + 4*nt**2))}")
@@ -479,7 +489,7 @@ def print_symmetry_estimate(nk: int, nc: int, nv: int, model: HamiltonianInfo, p
         print(f"  Form factors and exchange vectors on rank zero: {human_bytes(sum(formfactors))}")
     print("  Components only. Lifetimes overlap and additional temporaries depend on the model.")
     if not report:
-        print("  Use --symmetry-log with a completed check for image counts and block sizes.")
+        print("  Use --symmetry-log with a completed check for IPA and image counts and block sizes.")
 
 
 def main() -> int:
@@ -495,7 +505,7 @@ def main() -> int:
     parser.add_argument("--safety-factor", type=float, default=1.25,
                         help="multiply the source estimate for planning (default: 1.25)")
     parser.add_argument("--symmetry", choices=("check", "full"), help="estimate a check-only symmetry run")
-    parser.add_argument("--symmetry-log", type=Path, help="read image counts and predicted block sizes from a C10 report")
+    parser.add_argument("--symmetry-log", type=Path, help="read IPA and image counts and predicted block sizes from a symmetry report")
     args = parser.parse_args()
 
     if args.ranks <= 0 or args.safety_factor < 1.0 or args.external_thread_mib < 0.0:

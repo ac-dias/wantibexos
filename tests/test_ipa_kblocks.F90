@@ -422,6 +422,32 @@ contains
 			deallocate(zc,zr,zi)
 		end do
 
+		! Three runs of consecutive indices, in a nonmonotone order.
+		! Missing points retain the local sentinel, including on empty ranks.
+		block
+			integer,parameter :: reps(*)=[7,8,9,2,3,5]
+			integer :: nr,i
+			do nr=1,size(reps)
+				allocate(zc(per_k,10))
+				zc=cmplx(-99.,real(rank))
+				call ipa_kblock(nodes,rank,nr,k1,k2)
+				do i=k1,k2
+					k=reps(i)
+					zc(:,k)=[(cmplx(real(k),real(j)),j=1,per_k)]
+				end do
+				call ipa_share_klist_complex(zc,int(per_k,8),10,nr,reps(:nr),MPI_COMM_WORLD,ierr,block_elements)
+				if (ierr/=MPI_SUCCESS) failures=failures+1
+				do k=1,10
+					if (any(reps(:nr)==k)) then
+						if (any(zc(:,k)/=[(cmplx(real(k),real(j)),j=1,per_k)])) failures=failures+1
+					else
+						if (any(zc(:,k)/=cmplx(-99.,real(rank)))) failures=failures+1
+					end if
+				end do
+				deallocate(zc)
+			end do
+		end block
+
 	end subroutine check_sharing
 #endif
 
