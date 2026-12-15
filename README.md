@@ -530,8 +530,8 @@ Before the build the run also tests the symmetry that the whole construction res
 $H_{\tilde a\tilde b}=H_{ab}^{*}$ for the kernel (deviation, relative to $1+|H|$, in `log_bse_optics.dat`; above $10^{-4}$ the run
 stops). A Coulomb potential or a form-factor model that is not even in $\mathbf q$ would fail it instead of giving wrong
 spectra. All the potentials of `COULOMB_POT` pass it, and agree with the complex solver (energies to $10^{-4}$ eV), on the
-generated test models with and without SOC (`V1D`, `V1DL` only with one OpenMP thread, see the note on thread safety below;
-`V1DT` gives non-finite values with `BSE_REAL= F` too on that model).
+generated test models with and without SOC (`V1D`, `V1DL` only with one OpenMP thread, see the note on thread safety below).
+`make test-v1dt` checks the Bessel function arguments and the transverse integral for `V1DT`.
 
 ### Spin-orbit coupling (time reversal with $T^2=-1$)
 
@@ -624,6 +624,67 @@ two sites with that of the image block, which needs no rotation matrices of the 
 (relative to the largest block) prints a warning, as for a strained model with the old positions.
 `python3 tests/test_symmetry_app.py /path/to/wtb_symmetry.x` checks graphene (D6h), h-BN (D3h), a supercell, a model whose
 Hamiltonian has less symmetry than its structure, and the meshes.
+
+DFT=S crystal symmetry checks for the optical BSE
+-------------------------------------------------
+
+For a zero-temperature optical calculation, add these lines to the input and run `bin/wtb.x < input.dat`.
+
+```text
+BSE_SYM= ALL
+BSE_SYM_CHECK= T
+```
+
+The run writes the report to standard output and `OUTPUT/log_bse_optics.dat`, then stops before the BSE solve.
+It uses the full IPA mesh. `T` samples up to 20 k-point pairs, including zone faces, and tests the complete
+valence–conduction blocks at those pairs. `FULL` checks both triangles of the entire matrix and accepts up to
+2048 transitions. Only `FULL` caches that matrix, using 16 bytes per element on rank zero. The fast kernel,
+`BSE_FF` and `BSE_FF_EXCHANGE` use the same matrix elements as the optical solver.
+
+| Input | Default | Effect |
+| --- | --- | --- |
+| `BSE_SYM` | `NONE` | `TR` enables the existing `BSE_REAL` solver. `PG` checks space-group operations. `ALL` also checks time reversal. `PG` with `BSE_REAL= T` means `ALL`. |
+| `BSE_SYM_CHECK` | `F` | `T` or `FULL` selects diagnostics. A check by itself selects `PG`. Block solves for `PG` and `ALL` are pending and requesting one stops with a message. |
+| `BSE_SYM_GROUP` | `AUTO` | Select a closed subgroup with quoted operation numbers from the report, e.g. `"1,7"` or `"1-12"`. |
+| `BSE_SYM_IRREPS` | `ALL` | Mark the requested representations in the prediction. Accepts `BRIGHT` or exact labels such as `"Ep,A2pp"`. |
+| `BSE_SYM_TOL` | `1e-3` | Site tolerance in Å. |
+| `BSE_SYM_HTOL` | `5e-3` | Maximum raw matrix discrepancy in eV for H. S and position tolerances scale by their largest entry, with a scale of at least one. |
+| `BSE_SYM_STRICT` | `F` | Refuse failed requested operations, failed time reversal or optical checks. Limit the matrix tolerance to at most `1e-5` before scaling to expose small perturbations. |
+| `BSE_SYM_AVERAGE` | `F` | With `NONE` or `TR` and `BSE= T`, run the existing full solver on the in-memory projected model. |
+
+The basis file needs species, centres, l and m in orbital order. Spinors use the SIESTA spin-major layout.
+`BSE_CENTER_FILE` supplies the optional position matrix. The check rejects finite temperature, q paths,
+Hamiltonian checkpoint input or output, exciton–phonon files, spin exchange and multilayer TPV. `ALL` needs
+a mesh closed under k → −k. Check the input before using averaging on a deliberately distorted system.
+It can remove small physical terms. The log gives the maximum change to each matrix.
+
+* **C1–C5** match sites using unwrapped coordinates, verify space-group products modulo translations, compare
+  the raw orbital blocks, select a largest closed subgroup and build the mesh maps. Supercells retain one
+  representative per rotation. Rank zero projects the lattice, sites and matrices before distributing them.
+* **C6–C9** check the kernel rules, exchange stars, band windows, sewing unitarity and optical covariance.
+  A cut multiplet produces lists of safe valence and conduction counts. Degeneracy across the gap rejects the mesh.
+  C7 reports the maximum absolute error and the maximum elementwise error divided by `1 + abs(H)`, with a
+  relative limit of `1e-4`. Failed time reversal falls back to `PG` unless strict. Failed optical covariance
+  warns and rules out `BRIGHT`.
+* **C10** gives the multiplicity of each irrep, dimension, Frobenius–Schur indicator, vector content, parity
+  counts and projected block storage and work. The sum of dimension times multiplicity must equal the number
+  of transitions. `python3 utils/bse_memory_estimate.py input.dat --symmetry-log out/log_bse_optics.dat`
+  reads these sizes. Use `--symmetry check` or `--symmetry full` for estimates before a run.
+
+With the same symmetry options, `bin/wtb_symmetry.x` runs C1–C5 and C10 and prints site permutations and
+integer offsets. It computes the band subspaces needed for C10. It omits kernel restrictions and optical checks,
+so the usable group can be larger than in `wtb.x`. The default utility retains the structural report above.
+
+The built-in finder needs no external symmetry library. For spglib, build in a fresh directory with
+`SPGLIB_FCFLAGS=-DSPGLIB` and `SPGLIB_LDFLAGS="-L/path/to/lib -lsymspg"`. The Python averaging tool needs NumPy
+and spglib. For example, `python3 utils/wtb_symmetrize.py model --rmatrix tb-NP_r.dat --ff tb-NP_ff.bin --tr`
+writes new files in `model/sym` and a JSON report. Omit `--ff` for models without form factors. The table must
+contain complete Q stars, including opposite vectors and tied images. `--check` only measures the input.
+
+From a scratch copy, `make test-symmetry` runs the model and Fortran driver tests, `make test-sym-full` runs
+the Python round trips and `make test-bse-sym` runs application checks. The latter two use `PYTHON` from the
+make command if set. Pass `--model DIR` to `tests/test_sym_roundtrip.py` or `tests/test_bse_sym_app.py` to also
+check a SIESTA h-BN or graphene directory with `tb-NP.bin`, `basis_set-NP` and `tb-NP_r.dat`.
 
 Input file format
 -----------------

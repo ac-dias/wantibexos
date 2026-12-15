@@ -14,6 +14,8 @@ program wtb_symmetry
 
 	use input_variables
 	use hamiltonian_input_variables
+	use sym_model, only: sym_validate
+	use sym_checks, only: sym_run
 	use bse_symmetry
 	use bse_q_optics, only: rmn_data, rmn_read, rmn_destroy, rmn_centers
 
@@ -31,6 +33,11 @@ program wtb_symmetry
 	integer :: i,ierr
 
 	call input_read
+	call sym_validate(.true.)
+	if (bse_sym=='PG'.or.bse_sym=='ALL'.or.bse_sym_average) then
+		call sym_run(.true.,0,1)
+		stop
+	end if
 
 	select case (dft)
 	case ("S")

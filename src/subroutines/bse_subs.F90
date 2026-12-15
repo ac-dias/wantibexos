@@ -1495,6 +1495,8 @@ end subroutine bse_qfold_check
 
 subroutine orbital_centres(w90basis,tau)
 
+	use sym_model, only: sym_centres
+
 	implicit none
 
 	integer,intent(in) :: w90basis
@@ -1512,6 +1514,11 @@ subroutine orbital_centres(w90basis,tau)
 	! from the basis_set-* file utils/siesta2wtb.py writes with tb-*.dat,
 	! in the run directory. Without one they are zero: the old
 	! lattice-gauge vertices, with a warning.
+	! An averaged DFT=S model has its own centres, also used by the per-element kernel.
+	if (allocated(sym_centres)) then
+		tau = sym_centres
+		return
+	end if
 	!$omp critical (orbital_centres_load)
 	if (.not. ready) then
 		allocate(centres(w90basis,3))

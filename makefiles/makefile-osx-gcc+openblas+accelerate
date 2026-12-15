@@ -18,3 +18,7 @@ EXTRA= -Wno-argument-mismatch -Wno-underflow -Werror=line-truncation -DOPENBLAS
 
 COND  = -cpp -O3 -march=native
 DIR   = ./bin
+
+# Optional spglib support. Set SPGLIB_FCFLAGS=-DSPGLIB and supply -L... -lsymspg at link time.
+SPGLIB_FCFLAGS ?=
+SPGLIB_LDFLAGS ?=

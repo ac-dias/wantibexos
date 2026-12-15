@@ -368,7 +368,7 @@ contains
 	end subroutine rb_tr_gauge
 
 
-	subroutine rb_tr_rep(dft,systype,nbasis,nvec,hop,ihop,ovp,mode,pmap,psgn,dev1,dev2)
+	subroutine rb_tr_rep(dft,systype,nbasis,nvec,hop,ihop,ovp,mode,pmap,psgn,dev1,dev2,spinor)
 
 		! The representation of time reversal on the orbitals, T = U K with U a signed permutation: mode 1, U = 1
 		! (T^2 = +1, real H(R)), or mode 2, the spin flip of a spinor basis, U = i sigma_y x 1 (T^2 = -1): orbital i goes
@@ -394,6 +394,7 @@ contains
 		integer,dimension(nbasis),intent(out) :: pmap
 		real,dimension(nbasis),intent(out) :: psgn
 		real,intent(out) :: dev1,dev2
+		logical,optional,intent(in) :: spinor
 
 		integer :: i,j,w2
 		real,parameter :: tol = 1.0e-4
@@ -407,7 +408,11 @@ contains
 		dev1 = maxval(abs(ihop))
 		dev2 = -1.0
 		mode = 1
-		if (dev1 <= tol) return
+		if (dev1 <= tol) then
+			! The physical T of a spinor model also tests real Zeeman splittings.
+			if (.not.present(spinor)) return
+			if (.not.spinor) return
+		end if
 
 		! mode 2
 		mode = 0

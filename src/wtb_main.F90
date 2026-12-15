@@ -71,6 +71,8 @@ program main
 #endif
 	use input_variables
 	use hamiltonian_input_variables
+	use sym_model, only: sym_validate
+	use sym_checks, only: sym_run
 	use bse_realbasis, only: rb_input_check
 	implicit none
 	
@@ -113,6 +115,15 @@ program main
 #endif
 	stop 'Rename BSE_RMAT_FILE to BSE_CENTER_FILE in the input'
     end if
+
+	call sym_validate(.false.)
+	if (bse_sym_check/='F') then
+		call sym_run(.false.,Node,Nodes)
+#ifdef MPI
+		call MPI_Finalize(MPIError)
+#endif
+		stop
+	end if
 
 ! BSE_REAL= T: the k mesh must be symmetric under k -> -k (and the other options it cannot take are not used); tested
 ! first, before anything is read or computed, by every rank

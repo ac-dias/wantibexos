@@ -11,3 +11,7 @@ COND=-cpp -O2
 
 
  
+
+# Optional spglib support. Set SPGLIB_FCFLAGS=-DSPGLIB and supply -L... -lsymspg at link time.
+SPGLIB_FCFLAGS ?=
+SPGLIB_LDFLAGS ?=

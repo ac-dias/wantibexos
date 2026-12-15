@@ -495,6 +495,19 @@ def model_hbn(soc=False):
                        notes='planar honeycomb with two species, D3h; T halves the irreducible zone')
 
 
+def model_hbn_2x2(soc=False):
+    """Four primitive cells for BSE_QFOLD=2. Keep unwrapped Cartesian centres."""
+    model = model_hbn(soc=soc)
+    a, b, c = model.lattice
+    model.atoms = [(sp, [p[k] + i * a[k] + j * b[k] for k in range(3)])
+                   for i in range(2) for j in range(2) for sp, p in model.atoms]
+    model.lattice = [[2 * x for x in a], [2 * x for x in b], c]
+    model.nocc *= 4
+    model.name = 'hbn-2x2'
+    model.notes = 'BSE_QFOLD=2, four translations. On a 2x2 mesh use NBANDSV=6, NBANDSC=8.'
+    return model
+
+
 def model_graphene(n1=1, n2=1, soc=False):
     """graphene: two C atoms with s and p shells, P6/mmm (191), D6h; n1 x n2 supercell"""
     lat0 = hexagonal(2.46)
@@ -629,6 +642,7 @@ def model_square(c=None, soc=False):
 
 MODELS = {
     'hbn': model_hbn,
+    'hbn-2x2': model_hbn_2x2,
     'graphene': model_graphene,
     'graphene-2x1': lambda soc=False: model_graphene(2, 1, soc=soc),
     'triangular': model_triangular,

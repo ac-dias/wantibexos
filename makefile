@@ -14,8 +14,8 @@ else
 endif
 
 
-FC_FLAGS := $(OMP) $(COND) $(EXTRA) -I$(BUILD_DIR)
-L_FLAGS  := $(OMP) $(LIBS) $(COND) $(EXTRA) -I$(BUILD_DIR)
+FC_FLAGS := $(SPGLIB_FCFLAGS) $(OMP) $(COND) $(EXTRA) -I$(BUILD_DIR)
+L_FLAGS  := $(SPGLIB_FCFLAGS) $(OMP) $(LIBS) $(SPGLIB_LDFLAGS) $(COND) $(EXTRA) -I$(BUILD_DIR)
 
 SUBROUTINE_NAMES := \
     berry_curvature_subs \
@@ -23,6 +23,11 @@ SUBROUTINE_NAMES := \
     bse_hamiltonian_io \
     bse_realbasis \
     bse_symmetry \
+    sym_spglib \
+    sym_orbitals \
+    sym_irreps \
+    sym_model \
+    sym_checks \
     bse_formfactor \
     bse_fastkernel \
     bse_subs \
@@ -90,6 +95,13 @@ $(BUILD_DIR)/subroutines/bse_subs.o $(BUILD_DIR)/subroutines/bse_subs_temp.o $(B
     $(BUILD_DIR)/subprograms/bse_kpath-tool.o $(BUILD_DIR)/subprograms/bse_kpath-tool-temp.o: \
     $(BUILD_DIR)/subroutines/bse_formfactor.o
 $(BUILD_DIR)/subroutines/coulomb_pot.o: $(BUILD_DIR)/subroutines/dielectric_models.o
+
+SYM_OBJ := $(BUILD_DIR)/subroutines
+$(SYM_OBJ)/sym_model.o: $(addprefix $(SYM_OBJ)/,sym_spglib.o sym_orbitals.o sym_irreps.o \
+    bse_symmetry.o bse_q_optics.o bse_formfactor.o bse_realbasis.o)
+$(SYM_OBJ)/sym_checks.o: $(SYM_OBJ)/sym_model.o $(SYM_OBJ)/bse_fastkernel.o
+$(SYM_OBJ)/bse_subs.o $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(SYM_OBJ)/sym_model.o
+$(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(SYM_OBJ)/bse_symmetry.o
 
 MAIN_SRC  := $(SRC_DIR)/wtb_main.F90
 MAIN_EXEC := $(BIN_DIR)/wtb.x
@@ -206,6 +218,7 @@ $(BIN_DIR)/nc_nv_finder.x: $(UTILS_DIR)/nc_nv_finder.F90 makefile.inc
 	$(FOR) $< -o $@ $(L_FLAGS) $(MOD_OUT_FLAG)
 
 $(BIN_DIR)/wtb_symmetry.x: $(UTILS_DIR)/wtb_symmetry.F90 $(LIB_FILE) makefile.inc
+	@mkdir -p $(BIN_DIR)
 	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)
 
 $(BIN_DIR)/param_gen.x: $(UTILS_DIR)/param_gen.F90 makefile.inc
@@ -237,3 +250,38 @@ clean:
 #$(BUILD_DIR)/subroutines/coulomb_pot.o: $(BUILD_DIR)/subroutines/ei_spec_funct.o
 
 .PHONY: all pp clean main test-bse-q-optics test-bse-q0-optics test-nonorth-optics test-v2dlavg test-bse-ff-kq test-bse-ff-exlay
+
+PYTHON ?= python3
+.PHONY: test-symmetry test-sym-models test-sym-full test-bse-sym
+test-sym-models:
+	$(PYTHON) tests/test_sym_models.py
+
+test-sym-full:
+	$(PYTHON) tests/test_sym_models.py --full
+	$(PYTHON) tests/test_sym_roundtrip.py
+
+$(BUILD_DIR)/tests/test_sym_%.x: tests/test_sym_%.F90 $(SYM_OBJ)/sym_%.o makefile.inc
+	@mkdir -p $(dir $@)
+	$(FOR) $< $(SYM_OBJ)/sym_$*.o -o $@ $(L_FLAGS)
+
+$(BUILD_DIR)/tests/test_sym_offsets.x: tests/test_sym_offsets.F90 $(SYM_OBJ)/bse_symmetry.o makefile.inc
+	@mkdir -p $(dir $@)
+	$(FOR) $< $(SYM_OBJ)/bse_symmetry.o -o $@ $(L_FLAGS)
+
+test-symmetry: test-sym-models $(addprefix $(BUILD_DIR)/tests/test_sym_,offsets.x orbitals.x irreps.x spglib.x)
+	$(BUILD_DIR)/tests/test_sym_offsets.x
+	$(BUILD_DIR)/tests/test_sym_spglib.x
+	$(BUILD_DIR)/tests/test_sym_orbitals.x
+	$(PYTHON) tests/test_sym_orbitals_models.py --exe $(BUILD_DIR)/tests/test_sym_orbitals.x
+	$(PYTHON) tests/test_sym_irreps.py --exe $(BUILD_DIR)/tests/test_sym_irreps.x
+
+test-bse-sym: $(MAIN_EXEC) $(BIN_DIR)/wtb_symmetry.x
+	$(PYTHON) tests/test_bse_sym_app.py $(MAIN_EXEC) --utility $(BIN_DIR)/wtb_symmetry.x
+
+.PHONY: test-v1dt
+test-v1dt: $(BUILD_DIR)/tests/test_v1dt.x
+	@$(BUILD_DIR)/tests/test_v1dt.x
+
+$(BUILD_DIR)/tests/test_v1dt.x: tests/test_v1dt.F90 $(LIB_FILE) makefile.inc
+	@mkdir -p $(dir $@)
+	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)

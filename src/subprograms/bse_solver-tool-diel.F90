@@ -22,6 +22,8 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	use input_variables, only: bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bseffecut, sysdim, bse_qfold, bse_nstates, bse_real, &
 		bse_eph_file, bse_eph_eta, bse_eph_temp, tpv_layers, tpv_layersep, tpv_thickness
 	use bse_realbasis
+	use input_variables, only: bse_sym_average
+	use sym_model, only: sym_prepare,sym_share,sym_open_log,sym_state
 	use bse_symmetry
 	use bse_q_optics, only: rmn_data, rmn_read, rmn_destroy, rmn_centers, &
 		center_phase_build, rmn_apply_q0_optical_correction, rmn_dfts_dipoles
@@ -313,6 +315,15 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	case ("S")
 		
 	call hamiltonian_nort_input_read(200,params)
+	if (bse_sym_average) then
+		block
+			type(sym_state) :: state
+			call sym_open_log(300)
+			call sym_prepare(state,rmn,ffdat,.false.)
+			if (bseff) call ff_destroy(ffdat)
+			call sym_open_log(6)
+		end block
+	end if
 	
 	
 	case default
@@ -345,6 +356,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #ifdef MPI
       call mpi_barrier(MPI_COMM_WORLD,MPIError)
       call bcast_hamil()
+      if (bse_sym_average) call sym_share(rmn,Node)
 #endif
 
 	! BSE_CENTER_FILE, the position matrix <m,0|r|n,R> of the basis (DFT=W:
@@ -366,7 +378,8 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	allocate(wannier_centers(3,w90basis))
 	wannier_centers=0.0
 	if (use_rmn) then
-		call rmn_read(trim(bsecenterfile),rmn,rmn_ok,rmn_message)
+		rmn_ok=.true.
+		if (.not.bse_sym_average) call rmn_read(trim(bsecenterfile),rmn,rmn_ok,rmn_message)
 		if (.not. rmn_ok) then
 			write(*,*) trim(rmn_message)
 			stop 'Unable to initialize the Wannier position data'

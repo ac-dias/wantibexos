@@ -17,6 +17,7 @@ the space group numbers of the table of the models.
 """
 import argparse
 import cmath
+import json
 import math
 from pathlib import Path
 import subprocess
@@ -251,6 +252,17 @@ def main():
                     assert vals[1] > 0.1, line
                 else:
                     assert max(vals) < 1e-12, (name, soc, line)
+        # Break the geometry slightly. The after residual must describe the idealized model, even before file rounding.
+        d = root / 'shifted-hbn'
+        shifted = M.model_hbn()
+        shifted.atoms[0][1][0] += 5.e-5
+        M.write_model(shifted, d)
+        subprocess.run([sys.executable, str(ROOT / 'utils' / 'wtb_symmetrize.py'), str(d), '--rmatrix', 'position.dat',
+                        '--symprec', '1e-3'], check=True, stdout=subprocess.PIPE, text=True)
+        report = json.loads((d / 'sym' / 'symmetrize_report.json').read_text())
+        assert report['group']['number'] == 187
+        assert max(op['residual'] for op in report['before']) > 1e-5
+        assert max(op['residual'] for op in report['after']) < 1e-12
         print('sym_models --full: spglib groups and invariance of every model pass; files in %s' % root)
 
 

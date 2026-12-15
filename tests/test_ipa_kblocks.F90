@@ -367,7 +367,9 @@ contains
 					norm = max(norm,abs(dot_product(c(i,:),c(i,:))-1.0))
 				end if
 				res = max(res,maxval(abs(r)))
-				if (i > 1 .and. e(i) < e(i-1)) failures = failures+1
+				if (i > 1) then
+					if (e(i) < e(i-1)) failures = failures+1
+				end if
 			end do
 			if (res > 2.0e-5 .or. norm > 2.0e-5) then
 				failures = failures+1

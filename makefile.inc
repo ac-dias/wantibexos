@@ -16,3 +16,7 @@ LIBS= -L/opt/local/lib  -lopenblas  -lscalapack
 DIR="./bin/"
 COND= -DMPI -O0 -fbacktrace -fcheck=all -g
 #COND= -O0 -fbacktrace -fcheck=all -g 
+
+# Optional spglib support. Set SPGLIB_FCFLAGS=-DSPGLIB and supply -L... -lsymspg at link time.
+SPGLIB_FCFLAGS ?=
+SPGLIB_LDFLAGS ?=

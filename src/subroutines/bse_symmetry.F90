@@ -296,7 +296,7 @@ contains
 		integer :: nrot,i,j,s,s2,t,m,k,ntype,nref,iref,nt,ir,ie
 		logical :: same,ok,found,used(norb)
 		integer,allocatable :: permsave(:,:),offsave(:,:,:)
-		integer :: ntr_this,nm(3),order(sym_maxop)
+		integer :: ntr_this,nm(3),tshift(3),order(sym_maxop)
 		real(kind=8) :: lt0(3,3)
 		real(kind=8) :: dd,ax_tmp(3)
 		character(len=24) :: lab_tmp
@@ -453,11 +453,13 @@ contains
 					g%nop = g%nop+1
 					g%rot(:,:,g%nop) = rots(:,:,ir)
 					tfrac = matmul(ainv,tvec)
-					tfrac = tfrac-floor(tfrac+1.0d-4)
+					! Subtract the same lattice vector from t and every L_a in R tau_a + t = tau_pi(a) + L_a.
+					tshift = floor(tfrac+1.0d-4)
+					tfrac = tfrac-tshift
 					where (abs(tfrac) < 1.0d-4) tfrac = 0.0d0
 					g%tra(:,g%nop) = tfrac
 					permsave(:,g%nop) = perm
-					offsave(:,:,g%nop) = offs
+					offsave(:,:,g%nop) = offs-spread(tshift,2,nsite)
 				end if
 			end do
 			if (ntr_this > 0) then

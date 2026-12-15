@@ -435,6 +435,53 @@ def print_qpath_estimate(
     print(f"  Conservative job upper bound ({ranks} ranks): {human_bytes(ranks * planning_peak)}")
 
 
+def print_symmetry_estimate(nk: int, nc: int, nv: int, model: HamiltonianInfo, position: bool,
+                            formfactors: tuple[int, int], mode: str, report: Path | None) -> None:
+    """Dominant check-only allocations. C10 gives exact multiplicities without a solver run."""
+    dim = nk * nc * nv
+    n, nr = model.basis, model.nvec
+    nb, nt = nv + nc, nv * nc
+    ng, images = None, None
+    if mode == "full" and dim > 2048:
+        raise ValueError("FULL accepts at most 2048 transitions")
+    print(f"\nBSE symmetry diagnostics ({mode})")
+    if report:
+        text = report.read_text(encoding="utf-8")
+        size = re.search(r"C5 mesh (\d+) ", text)
+        group = re.search(r"Usable group \S+ order (\d+)", text)
+        vectors = re.search(r"C4 average change .* images (\d+)", text)
+        fast = re.search(r"C7 fast \S+ images (\d+)", text)
+        blocks = [(int(d), int(m)) for d, m in re.findall(
+            r"^C10\s+\S+\s+(\d+)\s+-?\d+\s+(\d+)\s+\d+\s+[TF]\s+[TF]", text, re.M)]
+        if (not size or int(size[1]) != nk or not group or not vectors
+                or sum(d * m for d, m in blocks) != dim):
+            raise ValueError("incomplete or incompatible symmetry report")
+        ng, nr = int(group[1]), int(vectors[1])
+        if fast:
+            images = int(fast[1])
+        print(f"  Predicted complex PG block matrices from C10: "
+              f"{human_bytes(COMPLEX_BYTES * sum(m*m for _, m in blocks))}")
+        print(f"  Largest predicted block: {max(m for _, m in blocks)}")
+    # Raw and projected matrices are complex doubles. The image count can grow under closure.
+    fields = 5 if position else 2
+    projection = 16 * fields * n**2 * (model.nvec + nr)
+    dense = 16 * dim**2 if mode == "full" else 0
+    print(f"  H/S/position projection on rank zero (estimated image support): {human_bytes(projection)}")
+    print(f"  Full-mesh IPA band vectors per rank: {human_bytes(COMPLEX_BYTES * n * nb * nk)}")
+    print(f"  Sewing matrices for one operation per rank: {human_bytes(16 * nb**2 * nk)}")
+    print(f"  Optical vertices and four transition blocks on rank zero: {human_bytes(16 * (3*dim + 4*nt**2))}")
+    print(f"  Full-matrix check cache on rank zero: {human_bytes(dense)}")
+    if ng:
+        print(f"  Mesh images and reciprocal shifts per rank: {human_bytes(4 * INTEGER_BYTES * ng * nk)}")
+    if images is not None:
+        print(f"  Fast vertex table on rank zero: {human_bytes(COMPLEX_BYTES * nb**2 * images)}")
+    if sum(formfactors):
+        print(f"  Form factors and exchange vectors on rank zero: {human_bytes(sum(formfactors))}")
+    print("  Components only. Lifetimes overlap and additional temporaries depend on the model.")
+    if not report:
+        print("  Use --symmetry-log with a completed check for image counts and block sizes.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, help="WanTiBEXOS input file")
@@ -447,6 +494,8 @@ def main() -> int:
                         help="extra unmodelled stack/BLAS reserve per OpenMP thread")
     parser.add_argument("--safety-factor", type=float, default=1.25,
                         help="multiply the source estimate for planning (default: 1.25)")
+    parser.add_argument("--symmetry", choices=("check", "full"), help="estimate a check-only symmetry run")
+    parser.add_argument("--symmetry-log", type=Path, help="read image counts and predicted block sizes from a C10 report")
     args = parser.parse_args()
 
     if args.ranks <= 0 or args.safety_factor < 1.0 or args.external_thread_mib < 0.0:
@@ -471,7 +520,11 @@ def main() -> int:
     dimension = nk * nc * nv
     algorithm = data.text("BSE_ALGO", "cheev").lower()
     thread_reserve = round(args.external_thread_mib * MIB)
-    optical_selected = data.logical("BSE")
+    check = data.text("BSE_SYM_CHECK", "F").upper()
+    symmetry = args.symmetry
+    if not symmetry and (args.symmetry_log or check == "FULL" or data.logical("BSE_SYM_CHECK")):
+        symmetry = "full" if check == "FULL" else "check"
+    optical_selected = data.logical("BSE") or bool(symmetry)
     qpath_selected = data.logical("BSE_BND")
     if args.mode == "optical":
         optical_selected, qpath_selected = True, False
@@ -496,9 +549,16 @@ def main() -> int:
             if data.logical("BSE_FF"):
                 formfactors = formfactor_bytes(resolve_from_input(args.input, data.text("BSE_FF_FILE")),
                                                dimension, data.logical("BSE_FF_EXCHANGE"))
-            print_optical_estimate(nk, dimension, hamiltonian.basis, hamiltonian.nvec, nc, nv, dft,
-                                   algorithm, args.ranks, threads, thread_reserve, args.safety_factor,
-                                   formfactors, data.logical("BSE_REAL"))
+            if symmetry:
+                if dft != "S" or qpath_selected:
+                    raise ValueError("symmetry checks require DFT=S and the optical path")
+                print_symmetry_estimate(nk, nc, nv, hamiltonian, bool(data.text("BSE_CENTER_FILE", "")),
+                                        formfactors, symmetry, args.symmetry_log)
+            else:
+                real_basis = data.logical("BSE_REAL") or data.text("BSE_SYM", "NONE").upper() == "TR"
+                print_optical_estimate(nk, dimension, hamiltonian.basis, hamiltonian.nvec, nc, nv, dft,
+                                       algorithm, args.ranks, threads, thread_reserve, args.safety_factor,
+                                       formfactors, real_basis)
         if qpath_selected:
             qfile = resolve_from_input(args.input, data.text("KPATH_BSE"))
             nq = qpoint_count(qfile)

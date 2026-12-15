@@ -466,6 +466,14 @@ module input_variables
 	real :: tpv_layersep = -1.0
 	integer :: bse_qfold = 1
 	integer :: bse_nstates = 0
+	character(len=16) :: bse_sym = 'NONE'
+	character(len=1024) :: bse_sym_group = 'AUTO'
+	character(len=1024) :: bse_sym_irreps = 'ALL'
+	character(len=16) :: bse_sym_check = 'F'
+	real(kind=8) :: bse_sym_tol = 1.0d-3
+	real(kind=8) :: bse_sym_htol = 5.0d-3
+	logical :: bse_sym_strict = .false.
+	logical :: bse_sym_average = .false.
 	logical :: bse_real = .false.
 	real :: st,phavg,temp
 	
@@ -520,7 +528,8 @@ subroutine input_read
 	use hamiltonian_input_variables
 	implicit none
 
-	character(len=70) :: a,b
+	character(len=70) :: a
+	character(len=1024) :: b
 	character(len=1024) :: rawline
 	logical :: hasline
 	character(len=70) :: add
@@ -677,6 +686,14 @@ subroutine input_read
 	! number of lowest BSE eigenpairs the ELPA solvers (BSE_ALGO= elpa1, elpa2) compute; 0 = all of them
 	bse_nstates = 0
 	! BSE Hamiltonian in the real time-reversal basis (real symmetric matrix, half of the memory)
+	bse_sym = 'NONE'
+	bse_sym_group = 'AUTO'
+	bse_sym_irreps = 'ALL'
+	bse_sym_check = 'F'
+	bse_sym_tol = 1.0d-3
+	bse_sym_htol = 5.0d-3
+	bse_sym_strict = .false.
+	bse_sym_average = .false.
 	bse_real = .false.
 
 	st = 0.0
@@ -1021,6 +1038,22 @@ subroutine input_read
 			stop
 		end if
 
+	case ("BSE_SYM=")
+		bse_sym = b
+	case ("BSE_SYM_GROUP=")
+		bse_sym_group = b
+	case ("BSE_SYM_IRREPS=")
+		bse_sym_irreps = b
+	case ("BSE_SYM_CHECK=")
+		bse_sym_check = b
+	case ("BSE_SYM_TOL=")
+		read(b,*) bse_sym_tol
+	case ("BSE_SYM_HTOL=")
+		read(b,*) bse_sym_htol
+	case ("BSE_SYM_STRICT=")
+		read(b,*) bse_sym_strict
+	case ("BSE_SYM_AVERAGE=")
+		read(b,*) bse_sym_average
 	case ("BSE_REAL=")
 
 		read(b,*) bse_real
@@ -1454,6 +1487,8 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 #ifdef MPI
         use mpi
 #endif
+	use input_variables, only: bse_sym,bse_sym_group,bse_sym_irreps,bse_sym_check
+	use input_variables, only: bse_sym_tol,bse_sym_htol,bse_sym_strict,bse_sym_average
 	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,tpv_layers,tpv_layersep,bse_qfold,bse_nstates,bse_real
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
@@ -1615,6 +1650,16 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,*)
 	write(unitout,"(A10,A12)") "BSE_ALGO= ", bsealgo
 	write(unitout,"(A14,I0)") "BSE_NSTATES= ", bse_nstates
+	if (bse_sym /= "NONE" .or. bse_sym_average .or. bse_sym_check /= "F") then
+		write(unitout,*) "BSE_SYM= ", trim(bse_sym)
+		write(unitout,*) "BSE_SYM_GROUP= ", trim(bse_sym_group)
+		write(unitout,*) "BSE_SYM_IRREPS= ", trim(bse_sym_irreps)
+		write(unitout,*) "BSE_SYM_CHECK= ", trim(bse_sym_check)
+		write(unitout,*) "BSE_SYM_TOL= ", bse_sym_tol
+		write(unitout,*) "BSE_SYM_HTOL= ", bse_sym_htol
+		write(unitout,*) "BSE_SYM_STRICT= ", bse_sym_strict
+		write(unitout,*) "BSE_SYM_AVERAGE= ", bse_sym_average
+	end if
 	write(unitout,"(A11,L1)") "BSE_REAL= ", bse_real
 	write(unitout,"(A15,A12)") "BSE_KPATH_MPI= ", bsekpathmpi
 	write(unitout,"(A22,L1)") "BSE_KPATH_CHECKPOINT= ", bsekpathcheckpoint

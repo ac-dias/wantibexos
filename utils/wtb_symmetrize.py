@@ -3,13 +3,13 @@
 
 Usage:
     python3 utils/wtb_symmetrize.py DIR [--tb tb-NP.dat] [--basis basis_set-NP] [--rmatrix tb-NP_r.dat]
-                                        [--symprec 1e-3] [--tr] [--check] [--outdir DIR/sym] [--report report.json]
+                                        [--ff tb-NP_ff.bin] [--symprec 1e-3] [--tr] [--check] [--outdir DIR/sym] [--report report.json]
 
 DIR holds the tight-binding file (text or binary layout of utils/wtb_tbfile.py), the basis_set-* file (index species
 x y z l m spin, as utils/siesta2wtb.py writes it) and, optionally, the position matrix <m,0|r|n,R> in the
 Wannier90 seedname_r.dat layout (tb-NP_r.dat of siesta2wtb.py --rmatrix, or the BSE_CENTER_FILE of a run).
 
-Steps (the offline counterpart of the idealization that BSE_SYM= PG / ALL will do inside wtb.x):
+Steps (the offline counterpart of the idealization that BSE_SYM= PG / ALL performs inside wtb.x):
   1. operations {W|t} of the structure from spglib at --symprec (Angstrom), with the atom map pi and the lattice
      offsets L_a (W x_a + t = x_pi(a) + L_a), taken from the unwrapped centres of the basis file;
   2. idealization: the metric is averaged over the group (A' = G'^1/2 G^-1/2 A keeps the orientation), and the
@@ -256,7 +256,8 @@ def idealize(lattice, basis, ops):
     for op in ops:
         W, perm, L = op['W'], op['perm'], op['L']
         t = np.mean([x2[perm[a]] + L[a] - W @ x2[a] for a in range(na)], axis=0)
-        new.append(dict(op, t=t))
+        residual = max(np.linalg.norm(A2.T @ (W @ x2[a] + t - x2[perm[a]] - L[a])) for a in range(na))
+        new.append(dict(op, t=t, residual=float(residual)))
     return A2, x2, new
 
 
@@ -433,13 +434,18 @@ def symmetrize(data, ops, A, tr=False):
             rs.append(transform(None, B, op, R, tc, A, rmat=data['r'], smat=S0))
     H = average(Hs)
     S = average(Ss)
-    # r is not Hermitian in this layout (r_nm(-R) = r_mn(R)^* - R S_nm(-R)): only averaged
     r = average(rs) if rs else None
     if tr:
         H = time_reversal(H, B.soc, B.n)
-        S = {k: v.real.astype(complex) for k, v in S.items()}
+        S = time_reversal(S, B.soc, B.n)
         if r is not None:
-            r = {k: (v.real.astype(complex) if not B.soc else v) for k, v in r.items()}
+            r = time_reversal(r, B.soc, B.n)
+    if r is not None:
+        # The Hermitian position operator in this layout obeys r(R) - r(-R)^+ = R S(R).
+        keys = set(S) | set(r) | {tuple(-v for v in k) for k in r}
+        zero = np.zeros_like(next(iter(r.values())))
+        r = {k: .5 * (r.get(k, zero) + r.get(tuple(-v for v in k), zero).conj().swapaxes(1, 2)
+                       + (k @ A)[:, None, None] * S.get(k, 0)) for k in keys}
     return H, S, r
 
 
@@ -469,12 +475,128 @@ def write_tb(fname, systype, scissor, fermi, A, H, S, binary):
     return len(keys)
 
 
+def form_factors(path, data, ops, lat, overlap, centres, dest=None, tr=False, tol=1e-3):
+    """Check or project a WTBFF001 file, one Q at a time. Q' = W^-T Q in fractional coordinates.
+    F'(W n + L_b - L_a, Q') = exp(2 pi i Q'.(t-L_a)) U_a F(n,Q) U_b^dagger.
+    Only images with nonzero blocks contribute. Missing R blocks are zeros, missing Q samples are errors.
+    """
+    import wtb_formfactor as ff
+    table = ff.read_ff(path)
+    b = data['basis']
+    n = data['model']['nbasis']
+    qc, nd = table['Qc'], table['ndir']
+    if (table['F'].shape[-1] != n or np.max(abs(table['lat'] - data['lattice'])) > tol or
+            np.max(abs(table['tau'] - np.array([row[1] for row in data['rows'][:n]]))) > tol):
+        raise ValueError('BSE_FF_FILE basis, centres or lattice do not match the model')
+    # Keep all tied shortest images separately. Never reduce Q modulo a reciprocal vector.
+    mesh = np.array(table['mesh'])
+    if np.any(mesh <= 0) or np.max(abs(qc * mesh - np.rint(qc * mesh))) > 1e-6:
+        raise ValueError('BSE_FF_FILE has off-mesh coordinates')
+    keys = {(i < nd, *np.rint(q * mesh).astype(int)): i for i, q in enumerate(qc)}
+    images = {tuple(r): i for i, r in enumerate(table['R'])}
+    if len(keys) != len(qc) or len(images) != len(table['R']):
+        raise ValueError('duplicate R or Q in BSE_FF_FILE')
+
+    def source(direct, q):
+        key = (direct, *np.rint(q * mesh).astype(int))
+        if key not in keys or np.max(abs(qc[keys[key]] - q)) > 1e-7:
+            raise ValueError('BSE_FF_FILE is missing a star member at Q = %s' % q)
+        return keys[key]
+
+    iq0 = source(True, np.zeros(3))
+    transforms = []
+    # Only close the support of nonzero atom pairs. Rotating every zero block of every
+    # image would grow the R list indefinitely on successive symmetrizations.
+    neg = [source(i < nd, -q) for i, q in enumerate(qc)]
+    base = sorted(set(images) | {tuple(-np.asarray(r)) for r in images})
+    base_idx = {r: i for i, r in enumerate(base)}
+    orig = [base_idx[r] for r in images]
+    opposite = [base_idx[tuple(-np.asarray(r))] for r in base]
+    active = np.zeros((len(base), n, n), dtype=bool)
+    for sample in table['F']:
+        if not np.isfinite(sample).all():
+            raise ValueError('non-finite BSE_FF_FILE')
+        active[orig] |= sample.swapaxes(1, 2) != 0
+    active |= active[opposite].swapaxes(1, 2)
+    out_images = set(base) | set(overlap)
+    for op in ops:
+        rot, _ = cartesian(op, lat)
+        blocks = atom_blocks(b, op, rot)
+        idx = [source(i < nd, op['W'].T @ q) for i, q in enumerate(qc)]
+        pairs = []
+        for a, (ia, ja, ua) in enumerate(blocks):
+            for c, (ic, jc, uc) in enumerate(blocks):
+                src_rows = np.flatnonzero(active[:, ia[:, None], ic].any(axis=(1, 2)))
+                if not len(src_rows):
+                    continue
+                target = np.asarray(base)[src_rows] @ op['W'].T + op['L'][c] - op['L'][a]
+                out_images.update(map(tuple, target))
+                pairs.append((ia, ja, ua, ic, jc, uc.conj().T, target, op['t'] - op['L'][a], src_rows))
+        transforms.append((idx, pairs))
+    rv = sorted(out_images)
+    slot = {r: i for i, r in enumerate(rv)}
+    for _, pairs in transforms:
+        for j, pair in enumerate(pairs):
+            pairs[j] = (*pair[:6], [slot[tuple(r)] for r in pair[6]], *pair[7:])
+    out_idx = [slot[r] for r in images]
+    if tr and b.soc:
+        theta = np.kron([[0., 1.], [-1., 0.]], np.eye(b.n))
+
+    def block(i):
+        src = np.zeros((len(base), n, n), complex)
+        src[orig] = table['F'][i].swapaxes(1, 2)
+        return src
+
+    def project(i):
+        src, rev = block(i), block(neg[i]).conj()
+        if tr:
+            src = (src + (theta @ rev @ theta.T if b.soc else rev)) * .5
+            rev = theta.T @ src @ theta if b.soc else src
+        # F(R,Q) = exp(i Q.R) F(-R,-Q)^+.
+        phase = np.exp(2j * np.pi * (base @ qc[i]))
+        return .5 * (src + phase[:, None, None] * rev[opposite].swapaxes(1, 2))
+
+    writer = None
+    if dest is not None:
+        if Path(dest).resolve() == Path(path).resolve():
+            raise ValueError('the output would overwrite the input BSE_FF_FILE')
+        writer = ff.FFWriter(dest, lat, centres, rv, qc, nd, table['mesh'], table['ecut'])
+    worst, change, zero = 0., 0., 0.
+    ref = np.zeros((len(rv), n, n), complex)
+    for r, mat in overlap.items():
+        ref[slot[r]] = mat
+    for i, q in enumerate(qc):
+        raw = np.zeros_like(ref)
+        raw[out_idx] = table['F'][i].swapaxes(1, 2)
+        if i == iq0:
+            zero = float(np.max(abs(raw - ref)))
+        avg = np.zeros_like(ref)
+        for idx, pairs in transforms:
+            src = project(idx[i])
+            moved = np.zeros_like(ref)
+            for ia, ja, ua, ic, jc, uc, target, shift, src_rows in pairs:
+                phase = np.exp(2j * np.pi * (q @ shift))
+                moved[np.ix_(target, ja, jc)] = phase * (ua @ src[np.ix_(src_rows, ia, ic)] @ uc)
+            worst = max(worst, float(np.max(abs(moved - raw))))
+            avg += moved
+        avg /= len(ops)
+        if i == iq0:
+            avg = ref
+        change = max(change, float(np.max(abs(avg - raw))))
+        if writer is not None:
+            writer.F[i] = avg.swapaxes(1, 2)
+    if writer is not None:
+        writer.close()
+    return dict(deviation=worst, change=change, overlap_error=zero, images=len(rv), nq=len(qc))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('dir')
     ap.add_argument('--tb')
     ap.add_argument('--basis')
     ap.add_argument('--rmatrix')
+    ap.add_argument('--ff', '--formfactor', help='also check or average a BSE_FF_FILE (WTBFF001)')
     ap.add_argument('--symprec', type=float, default=1e-3)
     ap.add_argument('--tr', action='store_true', help='also average over time reversal')
     ap.add_argument('--check', action='store_true', help='report the invariance only')
@@ -492,6 +614,11 @@ def main(argv=None):
     print('  largest site residual %.2e A; largest deviation of H %.2e eV, S %.2e%s' % (
         max(o['residual'] for o in before), max(o['dH'] for o in before), max(o['dS'] for o in before),
         '' if data['r'] is None else ', r %.2e A' % max(o['dr'] for o in before)))
+    if a.ff:
+        src = data['dir'] / a.ff
+        centres = [row[1] for row in data['rows'][:data['model']['nbasis']]]
+        report['ff_before'] = form_factors(src, data, ops, A, data['S'], centres, tol=a.symprec)
+        print('  BSE_FF_FILE before:', report['ff_before'])
     if a.check:
         if a.report:
             Path(a.report).write_text(json.dumps(report, indent=1) + '\n')
@@ -503,6 +630,7 @@ def main(argv=None):
     # the idealized model: the same matrices on the idealized geometry
     B = data['basis']
     shift = {i: A2.T @ x2[ai] - at[1] for ai, at in enumerate(B.atoms) for i in at[2]}
+    original_r = data['r']
     if data['r'] is not None:
         # the centres move by delta (of order symprec): <m|r|n,R> -> <m|r|n,R> + (delta_m + delta_n)/2 S_mn(R) to first
         # order (exact for a rigid shift); the average below is exactly covariant whatever r is
@@ -516,7 +644,7 @@ def main(argv=None):
     report['change_H'] = deviation(H, data['H'])
     report['change_S'] = deviation(S, data['S'])
     if r is not None:
-        report['change_r'] = deviation(r, data['r'])
+        report['change_r'] = deviation(r, original_r)
     after = invariance(dict(data, H=H, S=S, r=r), ops2, A2)
     report['after'] = after
     print('  idealized: lattice changed by %.2e A, sites moved by up to %.2e A' % (report['lattice_change'], moved))
@@ -526,6 +654,9 @@ def main(argv=None):
         '' if r is None else ', r %.2e' % max(o['dr'] for o in after)))
     out = Path(a.outdir) if a.outdir else data['dir'] / 'sym'
     out.mkdir(parents=True, exist_ok=True)
+    if any((out / name).resolve() == (data['dir'] / name).resolve()
+           for name in [data['tb'], data['basis_name'], data['rmatrix'], a.ff] if name):
+        raise ValueError('choose a separate output directory and relative input names')
     m = data['model']
     nk = write_tb(out / data['tb'], m['systype'], m['scissor'], m['fermi'], A2, H, S,
                   binary=wtf.is_binary(str(data['dir'] / data['tb'])))
@@ -536,6 +667,12 @@ def main(argv=None):
     write_basis(out / data['basis_name'], rows, data['basis_header'])
     if r is not None:
         write_rmatrix(out / Path(data['rmatrix']).name, data['rhead'] + ' (symmetrized)', r)
+    if a.ff:
+        dest = out / Path(a.ff).name
+        centres = [row[1] for row in rows[:m['nbasis']]]
+        report['ff_change'] = form_factors(src, data, ops2, A2, S, centres, dest, a.tr, a.symprec)['change']
+        report['ff_after'] = form_factors(dest, dict(data, rows=rows, lattice=A2), ops2, A2, S, centres, tol=a.symprec)
+        print('  BSE_FF_FILE after:', report['ff_after'], 'largest change', report['ff_change'])
     report['images'] = nk
     (out / 'symmetrize_report.json').write_text(json.dumps(report, indent=1) + '\n')
     if a.report:

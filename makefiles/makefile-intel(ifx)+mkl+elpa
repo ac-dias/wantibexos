@@ -18,3 +18,7 @@ LIBS=$(ELPA_LDFLAGS) -qmkl=cluster
 EXTRA=-DMPI -DMKL -DELPA -DELPA_API_VERSION=$(ELPA_API_VERSION) $(ELPA_FCFLAGS)
 DIR=./bin/
 COND=-fpp -O2
+
+# Optional spglib support. Set SPGLIB_FCFLAGS=-DSPGLIB and supply -L... -lsymspg at link time.
+SPGLIB_FCFLAGS ?=
+SPGLIB_LDFLAGS ?=

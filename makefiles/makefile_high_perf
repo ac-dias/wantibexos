@@ -7,3 +7,7 @@ DIR="./bin/"
 ## -O3 can be used
 
 COND=-fpp -O2 -fp-model fast=2 -xHOST
+
+# Optional spglib support. Set SPGLIB_FCFLAGS=-DSPGLIB and supply -L... -lsymspg at link time.
+SPGLIB_FCFLAGS ?=
+SPGLIB_LDFLAGS ?=
