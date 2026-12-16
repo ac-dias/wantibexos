@@ -344,10 +344,14 @@ program main
          endif
 		if (temp .eq. 0.0) then
 		
-		call bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
-		     ebse0,ebsef,numbse,sme,ktol,params,kpaths,kpathsbse,orbw,ediel, &
-		     exc,mshift,coultype,ez,w,r0,lc,rk,meshtype,bsewf,excwf0,excwff,dtfull,cpol,tmcoef,&
-		     nocpf,fermishift,bsealgo,bsehamwrite,bsehamread,bsehamfile,dft,mag)
+		if (bse_sym=='PG') then
+			call sym_run(.false.,Node,Nodes)
+		else
+			call bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
+			     ebse0,ebsef,numbse,sme,ktol,params,kpaths,kpathsbse,orbw,ediel, &
+			     exc,mshift,coultype,ez,w,r0,lc,rk,meshtype,bsewf,excwf0,excwff,dtfull,cpol,tmcoef,&
+			     nocpf,fermishift,bsealgo,bsehamwrite,bsehamread,bsehamfile,dft,mag)
+		end if
 
                 if (Node == 0) then
 	 	  write(2077,*) "BSE and Single particle dielectric calculation finished"

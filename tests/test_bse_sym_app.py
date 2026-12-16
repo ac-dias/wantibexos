@@ -114,6 +114,180 @@ def change_file(p, kind):
     f.write_text('\n'.join(rows) + '\n')
 
 
+def test_pg(run, models):
+    """Compare the blocks with the full complex solve of exactly the same averaged model."""
+    worst_energy = worst_strength = worst_spectrum = 0.
+    comparisons = 0
+
+    def solve(name='hbn', *, full=False, **kw):
+        return run(name, solve=True, files=True, BSE_SYM='NONE' if full else 'PG',
+                   BSE_SYM_AVERAGE='T' if full else 'F', **kw)
+
+    def rows(path):
+        return [list(map(float, r.split())) for r in path.read_text().splitlines() if r.strip() and '#' not in r]
+
+    def levels(path):
+        log = (path / 'log_bse_optics.dat').read_text()
+        mult = {r[1]: (int(r[2]), int(r[4])) for r in map(str.split, log.splitlines())
+                if len(r) == 8 and r[0] == 'C10' and r[-1] in ('T', 'F')}
+        n2 = sum(m*m for d, m in mult.values())
+        assert f'PG sum(n_Gamma^2) {n2} ' in log
+        pairs, total = map(int, re.search(r'PG seed k pairs (\d+) of (\d+)', log).groups())
+        assert 0 < pairs <= total
+        dark = {r[1] for r in map(str.split, log.splitlines())
+                if len(r) == 8 and r[0] == 'C10' and r[-2] == 'F'}
+        seen = dict.fromkeys(mult, 0)
+        states = rows(path / 'bse_oscf.dat')
+        start = 0
+        data = []
+        for line in (path / 'bse_irreps.dat').read_text().splitlines()[1:]:
+            first, e, label, dim, *f = line.split()
+            d = int(dim)
+            assert int(first) == start+1 and d == mult[label][0] and len(f) == 3, (path, line)
+            if label in dark:
+                assert max(map(float, f)) < 1.e-6, (path, line)
+            seen[label] += 1
+            group = states[start:start+d]
+            assert group and all(abs(r[0]-float(e)) < 5.e-6 for r in group), (path, line)
+            if len(group) == d:
+                for i, v in enumerate(f, 1):
+                    assert math.isclose(float(v), sum(r[i] for r in group), rel_tol=2.e-6, abs_tol=3.e-6), line
+            data.append((start, d, label))
+            start += d
+        dim = sum(d*m for d, m in mult.values())
+        assert start >= len(states)
+        if len(states) == dim:
+            assert start == dim and all(seen[g] == m for g, (_, m) in mult.items()), path
+        return data
+
+    def compare(path, ref, *, per_level=True, spectra=False):
+        nonlocal comparisons, worst_energy, worst_strength, worst_spectrum
+        groups = levels(path)
+        comparisons += 1
+        for file in ('bse_oscf.dat', 'bse_oscf-pol.dat'):
+            a, b = rows(path / file), rows(ref / file)
+            assert 0 < len(a) <= len(b)
+            delta = max(abs(x[0]-y[0]) for x, y in zip(a, b))
+            assert delta < 2.e-4, (path, file, delta)
+            worst_energy = max(worst_energy, delta)
+            # Group by the reported representation dimension, never by an energy gap.
+            # Distinct irreps can coincide exactly (e.g. conjugate C3h partners).
+            # A full solve can mix these, so compare the total tensor and the
+            # broadened spectrum in those cases, and the separate PG labels above.
+            spans = [(i, d) for i, d, _ in groups if i+d <= len(a)] if per_level else [(0, len(a))]
+            if not spans:
+                continue  # the requested cut falls inside the very first multiplet
+            def sums(table):
+                return [sum(r[j] for r in table[i:i+d]) for i, d in spans for j in range(1, len(table[0]))]
+            u, v = sums(a), sums(b)
+            err = max(abs(x-y) for x, y in zip(u, v)) / max(1., max(map(abs, v)))
+            assert err < 3.e-3, (path, file, err)
+            worst_strength = max(worst_strength, err)
+        if spectra:
+            files = list(ref.glob('bse_diel*.dat'))
+            assert len(files) == 11, ref
+            for f in files:
+                a, b = rows(path / f.name), rows(f)
+                assert len(a) == len(b) == 51
+                err = max(abs(x-y) for r, s in zip(a, b) for x, y in zip(r, s))
+                err /= max(1., max(abs(x) for r in b for x in r[1:]))
+                assert err < 1.e-3, (path, f.name, err)
+                worst_spectrum = max(worst_spectrum, err)
+
+    def compare_by_label(a, b):
+        # A full-space eigenvector may mix distinct symmetry types when the
+        # splitting is of the order of the single-precision eigensolver error.
+        # Match the nth copy of each irrep across two independent drivers.
+        def labeled(path):
+            levels(path)
+            data = {}
+            for r in (path / 'bse_irreps.dat').read_text().splitlines()[1:]:
+                _, energy, label, _, *strength = r.split()
+                data.setdefault(label, []).append((float(energy), list(map(float, strength))))
+            return data
+
+        left, right = labeled(a), labeled(b)
+        assert left.keys() == right.keys()
+        for label, entries in left.items():
+            assert len(entries) == len(right[label])
+            scale = max(1., max(max(f) for _, f in entries))
+            for (x, u), (y, v) in zip(entries, right[label]):
+                assert abs(x-y) < 2.e-4, (a, label, x, y)
+                assert max(abs(p-q) for p, q in zip(u, v)) < 2.e-3*scale, (a, label, x, u, v)
+
+    spec = dict(IPA='T', SPEC='T', ENSPECI=.1, ENSPECF=19., NESPEC=51)
+    wf = dict(BSE_WF='T', EXC_WF_I=1, EXC_WF_F=2, TMCOEF='T')
+    ref = solve(full=True, **wf, **spec)
+    for algo in ('cheev', 'cheevd', 'cheevr', 'cheevx'):
+        pg = solve(BSE_ALGO=f'"{algo}"', NTHREADS=2, **wf, **spec)
+        compare(pg, ref, spectra=True)
+        assert levels(pg)[0] == (0, 2, 'Ep')
+        log = pg / 'log_bse_optics.dat'
+        mem = subprocess.check_output([sys.executable, ROOT / 'utils/bse_memory_estimate.py',
+                                       pg.parent / 'input.dat', '--symmetry-log', log], text=True)
+        assert 'Largest predicted block: 11' in mem and f'Largest single-block {algo} workspace' in mem
+        assert 'Sparse partner columns on rank zero:' in mem and 'IPA diagonalizations: 5 of 16' in mem
+        assert 'PG fast seed rows 5 columns 16' in log.read_text()
+        assert 'PG seed k pairs 58 of 80' in log.read_text()
+        for file in ('tm_coef.dat', 'tm_coef-pol.dat'):
+            assert len((pg / file).read_text().splitlines()) == 68
+        for file in ('ipa_oscf.dat', 'ipa_oscf-pol.dat'):
+            a, b = rows(pg / file), rows(ref / file)
+            assert len(a) == len(b) == 64
+            assert max(abs(x[0]-y[0]) for x, y in zip(a, b)) < 2.e-4
+            assert max(abs(sum(x)-sum(y)) for x, y in zip(zip(*a), zip(*b))) < 1.e-3
+
+        def density(folder):
+            columns = []
+            for i in (1, 2):
+                psi = rows(folder / f'exc_wf_{i}.dat')
+                assert len(psi) == 64 and abs(sum(x[-2]**2+x[-1]**2 for x in psi)-1.) < 1.e-3
+                columns.append([x[-1] for x in rows(folder / f'exc_den_{i}.dat')])
+            return list(map(sum, zip(*columns)))
+
+        assert max(abs(x-y) for x, y in zip(density(pg), density(ref))) < 1.e-3
+        bright = solve(BSE_ALGO=f'"{algo}"', BSE_SYM_IRREPS='BRIGHT', **spec)
+        compare(bright, ref, spectra=True)
+        assert 'vectors F' in (bright / 'log_bse_optics.dat').read_text()
+        partial = solve(BSE_ALGO=f'"{algo}"', BSE_NSTATES=5, BSE_SYM_IRREPS='BRIGHT')
+        compare(partial, ref)
+        assert levels(partial)[-1] == (4, 2, 'Ep')
+    for kw in (dict(BSE_SYM_IRREPS='"Ep,A2pp"'), dict(variant='shift'), dict(variant='permute'),
+               dict(BSE_NSTATES=1), dict(BSE_NSTATES=100)):
+        compare(solve(**kw), ref)
+    for ff in ('direct', 'exchange'):
+        compare(solve(ff=ff, NTHREADS=2), solve(ff=ff, full=True))
+    for name in CASES:
+        if name == 'hbn':
+            continue
+        separate = name in ('hbn-2x2', 'graphene', 'triangular', 'square', 'square-cubic', 'buckled')
+        opts = {} if separate else spec
+        pg = solve(name, NTHREADS=2, **opts)
+        compare(pg, solve(name, full=True, **opts), per_level=separate, spectra=not separate)
+        if name == 'graphene-2x1':
+            compare_by_label(pg, solve(name, BSE_ALGO='"cheevr"', BSE_SYM_IRREPS='BRIGHT'))
+    for opts in (dict(BSE_SYM_GROUP='"1"'), dict(SHIFT_1=.13), dict(NGX=1, NGY=1)):
+        compare(solve(**opts), solve(full=True, **opts), per_level=False)
+    for folder in models:
+        species = {r.split()[1] for r in (folder / 'basis_set-NP').read_text().splitlines()[1:] if r.strip()}
+        name, mesh = ('graphene', 10) if len(species) == 1 else ('hbn', 18)
+        opts = dict(model=folder, NGX=mesh, NGY=mesh, NTHREADS=2)
+        compare(solve(name, **opts), solve(name, full=True, **opts))
+    plain = solve(DTDIAG='F', CPOL='F')
+    assert all(row[4:] == [0., 0., 0.] for row in rows(plain / 'bse_oscf.dat'))
+    assert not rows(plain / 'bse_oscf-pol.dat')
+    dark = solve(BSE_SYM_IRREPS='"A1p"', BSE_WF='T', EXC_WF_I=3, EXC_WF_F=3)
+    assert (dark / 'exc_wf_3.dat').exists() and not (dark / 'exc_wf_1.dat').exists()
+    assert all(max(map(abs, row[1:])) < 1.e-5 for row in rows(dark / 'bse_oscf.dat'))
+    solve(BSE_ALGO='"elpa1"', reject='PG requires BSE_ALGO')
+    solve(BSE_NSTATES=1, reject='EXC_WF_F', **wf)
+    solve(BSE_SYM_IRREPS='BRIGHT', BSE_WF='T', EXC_WF_I=3, EXC_WF_F=3, reject='excluded irrep')
+    solve(ff='broken', reject='C7:')
+    solve(variant='dipole', BSE_SYM_IRREPS='BRIGHT', reject='C9:')
+    print(f'PG ({comparisons} comparisons) max energy {worst_energy:.3g} eV, '
+          f'scaled strengths {worst_strength:.3g}, dielectric {worst_spectrum:.3g}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('executable', type=Path)
@@ -130,7 +304,8 @@ def main():
     errors = []
     ipa = args.ipa_driver.resolve(strict=True) if args.ipa_driver else None
 
-    def run(name='hbn', *, model=None, variant=None, ff=None, reject=None, utility=None, solve=False, **overrides):
+    def run(name='hbn', *, model=None, variant=None, ff=None, reject=None, utility=None, solve=False,
+            files=False, **overrides):
         nonlocal count
         count += 1
         work = root / f'{count:03d}-{name}'
@@ -190,8 +365,9 @@ def main():
             assert proc.returncode == 0, (work, text[-450:], proc.stderr[-300:])
             if solve:
                 e = [float(row.split()[0]) for row in spec.read_text().splitlines() if row.strip() and '#' not in row]
-                assert len(e) == mesh**(3 if is3 else 2)*nv*nc and all(map(math.isfinite, e)), work
-                return e
+                dim = math.prod(options[key] for key in ('NGX', 'NGY', 'NGZ', 'NBANDSV', 'NBANDSC'))
+                assert len(e) == min(options.get('BSE_NSTATES') or dim, dim) and all(map(math.isfinite, e)), work
+                return out if files else e
             assert 'BSE_SYM check completed' in text, (work, text[-350:], proc.stderr[-180:])
             nk, pg, grey = map(int, re.search(r'C5 mesh (\d+) irreducible k (\d+) with T (\d+)', text).groups())
             tr = (options['BSE_SYM'] == 'ALL' or options.get('BSE_REAL') == 'T') and 'C4T failed' not in text
@@ -331,6 +507,7 @@ def main():
     for variant in ('shift', 'permute'):
         assert summary(run(variant=variant)) == summary(base)
         compare_spectra(avg, run(variant=variant, solve=True, BSE_SYM_AVERAGE='T'))
+    test_pg(run, args.model)
     if args.utility:
         for name in ('hbn', 'graphene-2x1', 'pmmn', 'hbn-2x2'):
             first = run(name, utility=args.utility, variant='shift')

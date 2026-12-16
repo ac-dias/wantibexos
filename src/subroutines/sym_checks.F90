@@ -3,6 +3,8 @@ module sym_checks
 	use input_variables
 	use hamiltonian_input_variables
 	use sym_model
+	use sym_blocks, only: transition,kernel_block,kernel_view
+	use sym_pg, only: pg_solve
 	use sym_irreps, only: si_decompose,si_maxop
 	use sym_ipa, only: bands,irreducible_ipa,transform_states,optical
 	use bse_formfactor, only: ff_data,ff_mesh_check,ff_overlap_check,ff_exchange_setup,ff_destroy
@@ -57,22 +59,28 @@ contains
 			call sym_fail('FULL requires at most 2048 transitions')
 		call irreducible_ipa(s,b,node,nodes)
 		call check_bands(s,b,rmn,ff,standalone,node,nodes)
+		! The dielectric and emission postprocessors read the model again.
+		deallocate(rvec,hopmatrices,ihopmatrices,ovp,ffactor,sym_centres)
+#ifdef MPI
+		if (.not.standalone.and.bse_sym_check=='F') call MPI_Barrier(MPI_COMM_WORLD,io)
+#endif
 		if (node/=0) return
-		call sym_note('BSE_SYM check completed before the BSE solve')
+		close(200)
+		if (standalone.or.bse_sym_check/='F') call sym_note('BSE_SYM check completed before the BSE solve')
 		if (.not.standalone) then
 			call sym_open_log(6)
 			close(300)
 		end if
 	end subroutine
 
-	subroutine sewing(s,b,ig,k,kp,d,err)
+	subroutine sewing(s,b,ig,k,kp,d,err,sk,uc,test)
 		type(sym_state),intent(in) :: s
 		type(bands),intent(in) :: b
 		integer,intent(in) :: ig,k,kp
 		complex(8),intent(out) :: d(b%nb,b%nb)
 		real(8),intent(inout) :: err
-		complex :: sk(w90basis,w90basis)
-		complex(8) :: uc(w90basis,b%nb),test(b%nb,b%nb)
+		complex,intent(out) :: sk(w90basis,w90basis)
+		complex(8),intent(out) :: uc(w90basis,b%nb),test(b%nb,b%nb)
 		integer :: j
 		call overlap(w90basis,nvec,rvec,ovp,b%k(kp,1),b%k(kp,2),b%k(kp,3),sk)
 		call transform_states(s,b,ig,k,uc)
@@ -85,41 +93,6 @@ contains
 			test(j,j)=test(j,j)-1
 		end do
 		err=max(err,maxval(abs(test)))
-	end subroutine
-
-	subroutine transition(d,o)
-		complex(8),intent(in) :: d(:,:)
-		complex(8),intent(out) :: o(:,:)
-		integer :: i,j
-		do j=1,nc
-			do i=1,nc
-				o((i-1)*nv+1:i*nv,(j-1)*nv+1:j*nv)=d(nv+i,nv+j)*conjg(d(:nv,:nv))
-			end do
-		end do
-	end subroutine
-
-	subroutine kernel_block(b,rmn,ff,k,l,h)
-		type(bands),intent(in) :: b
-		type(rmn_data),intent(in) :: rmn
-		type(ff_data),intent(in) :: ff
-		integer,intent(in) :: k,l
-		complex(8),intent(out) :: h(:,:)
-		integer :: i,j,u(4),v(4)
-		complex :: matrizelbse,sk(w90basis,w90basis),phase(w90basis)
-		! S and the Wannier phases are unused in both the fast and FF paths.
-		sk=0
-		phase=1
-		do j=1,b%nt
-			v=b%st(:,(l-1)*b%nt+j)
-			do i=1,b%nt
-				u=b%st(:,(k-1)*b%nt+i)
-				h(i,j)=matrizelbse(coultype,ktol,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,u, &
-					b%e(u(3),k),b%e(u(2),k),b%v(:,u(3),k),b%v(:,u(2),k),b%k(k,:),v, &
-					b%e(v(3),l),b%e(v(2),l),b%v(:,v(3),l),b%v(:,v(2),l),b%k(l,:),dft,nvec,rvec, &
-					sk,sk,.false.,phase,phase,.false.,rmn,transpose(sym_centres),ff)
-			end do
-		end do
-		if (.not.all(ieee_is_finite(abs(h)))) call sym_fail('C7: nonfinite BSE element')
 	end subroutine
 
 	subroutine kernel_setup(s,b,ff,pairs)
@@ -215,11 +188,19 @@ contains
 		complex(8) :: chi(s%n),cv,cc
 		complex(8),allocatable :: d(:,:,:),dip(:,:,:),left(:,:),right(:,:),h(:,:),hg(:,:),ref(:,:,:)
 		character(512) :: line
-		logical :: full
+		logical :: full,solve
+		type(kernel_view) :: view
+		integer :: m(s%ir%nirr)
+		logical :: take(s%ir%nirr)
+		complex(8),allocatable :: seed_d(:,:,:,:),uc(:,:),test(:,:)
 		nk=b%nk
 		nt=b%nt
 		full=bse_sym_check=='FULL'
-		allocate(d(b%nb,b%nb,nk))
+		solve=.not.standalone.and.bse_sym_check=='F'
+		if (solve.and.node==0) allocate(seed_d(b%nb,b%nb,s%n,size(s%seeds)))
+		! Keep the N x N overlap off the stack and reuse it for every sewing.
+		call view%init(b)
+		allocate(d(b%nb,b%nb,nk),uc(w90basis,b%nb),test(b%nb,b%nb))
 		chi=0
 		unit=0
 		ddev=0
@@ -234,7 +215,7 @@ contains
 			if (full) then
 				allocate(ref(nt,nt,nk*nk))
 				do i=1,nk*nk
-					call kernel_block(b,rmn,ff,pairs(1,i),pairs(2,i),ref(:,:,i))
+					call kernel_block(view,b,rmn,ff,pairs(1,i),pairs(2,i),ref(:,:,i))
 				end do
 			end if
 		end if
@@ -249,7 +230,7 @@ contains
 			if (node==owner) then
 				err=0
 				do k=1,nk
-					call sewing(s,b,ig,k,idx(k),d(:,:,k),err)
+					call sewing(s,b,ig,k,idx(k),d(:,:,k),err,view%sk,uc,test)
 				end do
 			end if
 #ifdef MPI
@@ -276,6 +257,8 @@ contains
 				call sym_fail(line)
 			end if
 			if (standalone) cycle
+			! Reuse C8 on the seed k points for the little groups and coset representatives.
+			if (solve.and.ig>0) seed_d(:,:,ig,:)=d(:,:,s%seeds)
 			if (ig>0) then
 				do k=1,nk
 					call transition(d(:,:,k),left)
@@ -291,8 +274,8 @@ contains
 					h=ref(:,:,i)
 					hg=ref(:,:,(p-1)*nk+q)
 				else
-					call kernel_block(b,rmn,ff,k,l,h)
-					call kernel_block(b,rmn,ff,p,q,hg)
+					call kernel_block(view,b,rmn,ff,k,l,h)
+					call kernel_block(view,b,rmn,ff,p,q,hg)
 				end if
 				if (ig==0) h=conjg(h)
 				call transition(d(:,:,k),left)
@@ -314,7 +297,6 @@ contains
 		if (.not.standalone) then
 			if (fk_active) call fk_free()
 			fk_active=.false.
-			if (bseff) call ff_destroy(ff)
 			write(line,'(a,es12.4)') 'C8 max sewing unitarity error ',unit
 			call sym_note(line)
 			write(line,'(a,a,i0,2(a,es12.4))') 'C7 ',merge('FULL    ','sampled ',full),size(pairs,2), &
@@ -338,17 +320,23 @@ contains
 				if (bse_sym_irreps=='BRIGHT'.or.bse_sym_strict) call sym_fail('C9: BRIGHT requires covariant dipoles')
 			end if
 		end if
-		call prediction(s,chi,nt*nk)
+		call prediction(s,chi,nt*nk,m,take)
+		if (solve) then
+			deallocate(d,left,right,h,hg,pairs,uc,test)
+			call pg_solve(s,b,view,rmn,ff,seed_d,dip,m,take)
+		end if
+		if (.not.standalone.and.bseff) call ff_destroy(ff)
 	end subroutine
 
-	subroutine prediction(s,chi,n)
+	subroutine prediction(s,chi,n,m,take)
 		type(sym_state),intent(in) :: s
 		complex(8),intent(in) :: chi(:)
 		integer,intent(in) :: n
-		integer :: i,j,m(s%ir%nirr),total,p,even
+		integer :: i,j,total,p,even
+		integer,intent(out) :: m(:)
 		real(8) :: dev,mem,cost
 		character(1025) :: list,word,line
-		logical :: take(s%ir%nirr)
+		logical,intent(out) :: take(:)
 		call si_decompose(s%ir,chi,m,dev)
 		total=sum(s%ir%dim(:size(m))*m)
 		if (total/=n.or.minval(m)<0.or.dev>1.d-3) call sym_fail('C10: inconsistent sewing characters or dimension')

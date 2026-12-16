@@ -22,6 +22,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	use input_variables, only: bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bseffecut, sysdim, bse_qfold, bse_nstates, bse_real, &
 		bse_eph_file, bse_eph_eta, bse_eph_temp, tpv_layers, tpv_layersep, tpv_thickness
 	use bse_realbasis
+	use bse_tables
 	use input_variables, only: bse_sym_average
 	use sym_model, only: sym_prepare,sym_share,sym_open_log,sym_state
 	use bse_symmetry
@@ -75,7 +76,6 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	real :: a,r0,ed,ec,ev,egap
 
 	integer :: ngkpt
-	real,allocatable,dimension(:,:) :: vecres
 		
 	!real,dimension(3) :: shift !shift no mhkpack
 
@@ -272,28 +272,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
     if (Node == 0) then
 	OPEN(UNIT=300, FILE=trim(outputfolder)//"log_bse_optics.dat",STATUS='unknown', IOSTAT=erro)
     	if (erro/=0) stop "Error opening log_bse-diel output file"
-	OPEN(UNIT=301, FILE=trim(outputfolder)//"bse_oscf.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening bse_oscf.dat output file"
-    	OPEN(UNIT=302, FILE=trim(outputfolder)//"bse_oscf-pol.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening bse_oscf-pol.dat output file"	
-
-
-	OPEN(UNIT=401, FILE=trim(outputfolder)//"ipa_oscf.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening ipa_oscf.dat output file"
-    	
-    	
-    	if (tmcoef) then
-    	OPEN(UNIT=402, FILE=trim(outputfolder)//"tm_coef.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening tm_coef output file"
-    	OPEN(UNIT=404, FILE=trim(outputfolder)//"tm_coef-pol.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening tm_coef-pol output file"    	
-    	else
-    	 continue
-    	end if    
-    	
-    	OPEN(UNIT=403, FILE=trim(outputfolder)//"ipa_oscf-pol.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening ipa_oscf-pol.dat output file"	
-
+	call open_bse_tables(outputfolder,tmcoef)
     endif
 
 	!OPEN(UNIT=500, FILE=trim(outputfolder)//"log_bse-matrix.dat",STATUS='unknown', IOSTAT=erro)
@@ -343,13 +322,6 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	!parametros do calculo
 
-
-	!dtfull = .false.
-	!cpol = .true.
-
-
-	write(301,*) "#","  ", "exciton energy","  ","xx","  ","yy","  ","zz"," ","xy","  ","xz","  ","yz"
-	write(302,*) "#","  ", "exciton energy","  ","xx","  ","yy","  ","zz"," ","sp","  ","sm"	
 
     endif
 
@@ -991,34 +963,11 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	!allocate (stt(ngkpt*nc*nv,4))
     
 	call quantumnumbers2(w90basis,ngkpt,nc,nv,nocpk,nocpk,stt)
-	!allocate(hrx(dimbse),hry(dimbse),hrz(dimbse))
-
-    if (Node == 0) allocate(vecres(dimbse,17))
 
     if (Node == 0) then
 	write(300,*) 'quantum numbers for exciton basis set finished'
 	call flush(300)
 
-	write(401,*) "#","  ", "energy","  ","xx","  ","yy","  ","zz","  ","xy","  ","xz","  ","yz"
-	write(403,*) "#","  ", "energy","  ","xx","  ","yy","  ","zz","  ","sp","  ","sm"
-	
-	if (tmcoef) then	
-	write(402,*) "number of kpoints:",ngkpt
-	write(402,*) "number of conduction states",nc
-	write(402,*) "number of valence states",nv
-	write(402,*) "#"," ", "kx", " ", "ky"," ", "kz"," ","nocp"," ", "nc"," ", "nv","  ","ec "," ","ev"," ", "energy","  ","xx","  ",&
-		      "yy","  ","zz","  ","xy","  ","xz","  ","yz"
-		      
-	write(404,*) "number of kpoints:",ngkpt
-	write(404,*) "number of conduction states",nc
-	write(404,*) "number of valence states",nv
-	write(404,*) "#"," ", "kx", " ", "ky"," ", "kz"," ","nocp"," ", "nc"," ", "nv","  ","ec "," ","ev","  ", "energy","  ","xx","  ",&
-		      "yy","  ","zz","  ","sp","  ","sm"		   
-		      
-	else
-	
-	 continue
-	end if	
     endif
 
 	! DFT=S: orbital centres for the atomic-gauge optical vertex
@@ -1194,28 +1143,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	! the sorted IPA files are written by rank 0 alone: it makes the table of the transitions
 	if (Node == 0) then
-	 !$omp parallel do
-	 do i=1,dimbse
-		vecres(i,1) = real(kpt(stt(i,4),1))
-		vecres(i,2) = real(kpt(stt(i,4),2))
-		vecres(i,3) = real(kpt(stt(i,4),3))
-		vecres(i,4) = real(nocpk(stt(i,4)))
-		vecres(i,5) = real(nocpk(stt(i,4))-nv+stt(i,3))
-		vecres(i,6) = real(nocpk(stt(i,4))-nv+stt(i,2))		
-		vecres(i,7) = real(eigv(stt(i,4),stt(i,3))-eigv(stt(i,4),stt(i,2)))		
-		vecres(i,8) = real(hrx(i)*conjg(hrx(i)))		
-		vecres(i,9) = real(hry(i)*conjg(hry(i)))		
-		vecres(i,10) = real(hrz(i)*conjg(hrz(i)))
-		vecres(i,11) = real(hrx(i)*conjg(hry(i)))
-		vecres(i,12) = real(hrx(i)*conjg(hrz(i)))
-		vecres(i,13) = real(hry(i)*conjg(hrz(i)))		 
-		vecres(i,14) = real(hrsp(i)*conjg(hrsp(i)))
-		vecres(i,15) = real(hrsm(i)*conjg(hrsm(i)))				     
-		vecres(i,16) = real(eigv(stt(i,4),stt(i,3)))
-		vecres(i,17) =	real(eigv(stt(i,4),stt(i,2)))
-	 end do
-	 !$omp end parallel do
-	 call Sortrows(7,17,vecres, dimbse)
+		call write_ipa_tables(ngkpt,nc,nv,kpt,nocpk,stt,eigv,hrx,hry,hrz,hrsp,hrsm,tmcoef)
 	end if
 
 #ifdef MPI
@@ -1229,25 +1157,6 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 
 	    if (Node == 0) then
-	do i=1,dimbse
-	
-		write(401,"(7F15.6)") vecres(i,7),vecres(i,8),vecres(i,9),vecres(i,10),vecres(i,11),vecres(i,12),vecres(i,13)
-		write(403,"(6F15.6)") vecres(i,7),vecres(i,8),vecres(i,9),vecres(i,10),vecres(i,14),vecres(i,15)
-		
-		if (tmcoef) then
-	        write(402,"(3F10.6,3I10.0,9F10.6)")  vecres(i,1),vecres(i,2),vecres(i,3),int(vecres(i,4)),int(vecres(i,5)),&
-						  int(vecres(i,6)),vecres(i,16),vecres(i,17),vecres(i,7),&
-						  vecres(i,8),vecres(i,9),vecres(i,10),&
-						  vecres(i,11),vecres(i,12),vecres(i,13)
-	        
-	        write(404,"(3F10.6,3I10.0,8F10.6)") vecres(i,1),vecres(i,2),vecres(i,3),int(vecres(i,4)),int(vecres(i,5)),&
-						  int(vecres(i,6)),vecres(i,16),vecres(i,17),vecres(i,7),vecres(i,8),&
-						  vecres(i,9),vecres(i,10),&
-						  vecres(i,14),vecres(i,15)						  
-						  
-		end if
-	
-	end do	
 
 		write(300,*) 'IPA transitions: finished'
 		write(300,"(A,F12.3,A,F12.3,A)") ' IPA vertices wall time (slowest rank): ',ipa_tmax(3),' s, sharing: ',ipa_tmax(4),' s'
@@ -1256,7 +1165,6 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	call flush(300)
     endif
 
-	if (allocated(vecres)) deallocate(vecres)
 	! These compact views make the remaining BSE-kernel arguments contiguous
 	! without duplicating the eigenvector storage.
 	allocate(stt_bse(4,dimbse),kpt_bse(3,ngkpt))
@@ -2340,12 +2248,7 @@ allocate(elpa_eigenvectors_r(lld,max(1,locc)),stat=erro)
 			call flush(300)
 
 			do i=1,nstates
-				write(301,"(7F15.6)") W(i),actxx(i),actyy(i),actzz(i),actxy(i),actxz(i),actyz(i)
-				call flush(301)
-				if (cpol) then
-					write(302,"(6F15.6)") W(i),actxx(i),actyy(i),actzz(i),actsp(i),actsm(i)
-					call flush(302)
-				end if
+				call write_bse_row(W(i),[actxx(i),actyy(i),actzz(i),actxy(i),actxz(i),actyz(i),actsp(i),actsm(i)],cpol)
 			end do
 		end if
 

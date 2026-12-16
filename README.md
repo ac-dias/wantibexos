@@ -412,8 +412,9 @@ strengths of those states, and nothing for the others.  `bse_oscf.dat` and
 `bse_oscf-pol.dat` then have `n` rows, and the spectra (`SPEC= T`), the exciton
 lifetimes and the photoluminescence sum over those states: they are complete
 only below the energy of the last one, which `log_bse_optics.dat` gives.  A value
-above the dimension of the Hamiltonian means all the states.  `BSE_NSTATES` is
-refused with the other solvers, and `EXC_WF_F` must not exceed it.  The
+above the dimension of the Hamiltonian means all the states.  The complex
+space-group solver (`BSE_SYM= PG`, below) also accepts `BSE_NSTATES` with
+LAPACK.  `EXC_WF_F` must fit in the retained state list.  The
 spectra add to `CSHIFT` ten times the mean level spacing of the states in
 `bse_oscf.dat` (`avgsme`, `optics.F90`), which with fewer states differs from its
 value with all of them (`log_bse_optics.dat` gives it): to compare with a run
@@ -625,17 +626,30 @@ two sites with that of the image block, which needs no rotation matrices of the 
 `python3 tests/test_symmetry_app.py /path/to/wtb_symmetry.x` checks graphene (D6h), h-BN (D3h), a supercell, a model whose
 Hamiltonian has less symmetry than its structure, and the meshes.
 
-DFT=S crystal symmetry checks for the optical BSE
--------------------------------------------------
+DFT=S crystal symmetry for the optical BSE
+-----------------------------------------
 
-For a zero-temperature optical calculation, add these lines to the input and run `bin/wtb.x < input.dat`.
+For a zero-temperature optical BSE solve in space-group blocks, use the following settings and run
+`bin/wtb.x < input.dat`. The model is idealized and averaged in memory. Check the reported changes to H,
+S and the position matrix before interpreting a small splitting.
+
+```text
+DFT= S
+BSE= T
+BSE_SYM= PG
+BSE_SYM_CHECK= F
+BSE_ALGO= "cheevr"
+```
+
+To check the model and predict the blocks without solving, change the symmetry settings. The following
+example also tests time reversal.
 
 ```text
 BSE_SYM= ALL
 BSE_SYM_CHECK= T
 ```
 
-The run writes the report to standard output and `OUTPUT/log_bse_optics.dat`, then stops before the BSE solve.
+The check writes the report to standard output and `OUTPUT/log_bse_optics.dat`, then stops before the BSE solve.
 `T` samples up to 20 k-point pairs, including zone faces, and tests the complete valence–conduction
 blocks at those pairs. `FULL` checks both triangles of the entire matrix and accepts up to
 2048 transitions. Only `FULL` caches that matrix, using 16 bytes per element on rank zero. The fast kernel,
@@ -643,14 +657,50 @@ blocks at those pairs. `FULL` checks both triangles of the entire matrix and acc
 
 | Input | Default | Effect |
 | --- | --- | --- |
-| `BSE_SYM` | `NONE` | `TR` enables the existing `BSE_REAL` solver. `PG` checks space-group operations. `ALL` also checks time reversal. `PG` with `BSE_REAL= T` means `ALL`. |
-| `BSE_SYM_CHECK` | `F` | `T` or `FULL` selects diagnostics. A check by itself selects `PG`. Block solves for `PG` and `ALL` are pending and requesting one stops with a message. |
+| `BSE_SYM` | `NONE` | `TR` enables the existing `BSE_REAL` solver. `PG` uses complex space-group blocks. `ALL` also checks time reversal and currently supports diagnostics only. `PG` with `BSE_REAL= T` means `ALL`. |
+| `BSE_SYM_CHECK` | `F` | `T` or `FULL` selects diagnostics. A check by itself selects `PG`. With `PG`, `F` runs the sampled checks and continues to the solve. |
 | `BSE_SYM_GROUP` | `AUTO` | Select a closed subgroup with quoted operation numbers from the report, e.g. `"1,7"` or `"1-12"`. |
-| `BSE_SYM_IRREPS` | `ALL` | Mark the requested representations in the prediction. Accepts `BRIGHT` or exact labels such as `"Ep,A2pp"`. |
+| `BSE_SYM_IRREPS` | `ALL` | Select the blocks for eigenvectors and oscillator strengths. Accepts `BRIGHT` or exact labels such as `"Ep,A2pp"`. |
 | `BSE_SYM_TOL` | `1e-3` | Site tolerance in Å. |
 | `BSE_SYM_HTOL` | `5e-3` | Maximum raw matrix discrepancy in eV for H. S and position tolerances scale by their largest entry, with a scale of at least one. |
 | `BSE_SYM_STRICT` | `F` | Refuse failed requested operations, failed time reversal or optical checks. Limit the matrix tolerance to at most `1e-5` before scaling to expose small perturbations. |
 | `BSE_SYM_AVERAGE` | `F` | With `NONE` or `TR` and `BSE= T`, run the existing full solver on the in-memory projected model. |
+
+### Complex space-group blocks
+
+Each star is the set of distinct points reached from one representative k. At that representative, the
+sewing matrices give the action on electron–hole pairs. For an irrep of dimension `d`, the code uses all
+`d` projector columns. An SVD at the representative finds the independent copies, and the space-group
+operations generate their partner rows on the star. Each basis column is stored only on its star.
+
+The kernel uses one row of k points per star. OpenMP assigns each pair of stars to one thread, keeping
+all band pairs for a given pair of k points together. The code accumulates each irrep matrix directly and
+uses Hermiticity for the opposite triangle. In an MPI run the ranks share the IPA and sewing work.
+Rank zero builds and diagonalizes the blocks with OpenMP and LAPACK. Use `cheev`, `cheevd`, `cheevr` or
+`cheevx`. Distributed block diagonalization and the `ALL` block solver are pending.
+
+For example, SIESTA h-BN on an 18×18 mesh with two valence and two conduction bands has 1,296 transitions.
+The six matrices have orders 107, 107, 217, 108, 108 and 216. They store 139,971 complex numbers
+(1.07 MiB) compared with 1,679,616 (12.81 MiB) in the full matrix. The build evaluates 11,709 of the
+64 × 324 representative and column k pairs. The log gives the matrix storage separately from the
+sparse basis and fast vertex table. LAPACK workspace is allocated for one block at a time.
+
+* Every level of a block contributes `d` states to the energy-ordered `bse_oscf.dat` and, with `CPOL= T`,
+  `bse_oscf-pol.dat`. The IPA and optional transition tables retain the full mesh.
+  `bse_irreps.dat` has one row per multiplet with the first state number (starting at 1), energy in eV,
+  irrep, dimension and the sums of the xx, yy and zz strengths over its partners. The sums are independent
+  of the choice of partner basis. Distinct irreps may have the same energy.
+* `BSE_SYM_IRREPS= BRIGHT` computes eigenvectors only for irreps in the Cartesian vector representation.
+  An explicit list selects the named irreps. In both cases the other blocks supply eigenvalues with zero
+  strength, preserving the state count and the broadening for that count. Omitting a bright irrep removes
+  its optical contribution. `BSE_WF= T` requires all requested states to belong to selected blocks.
+* With `BSE_NSTATES= n`, each block supplies up to `ceil(n/d)` levels. `cheevr` and `cheevx` can solve
+  just that range. `cheev` and `cheevd` diagonalize the block and retain the required levels. The merged
+  list is cut to `n` states. If the cut splits a multiplet, `bse_irreps.dat` still gives its full dimension
+  and summed strengths. Choose a cut after a complete multiplet for its full optical response.
+  Only states requested by `EXC_WF_I` through `EXC_WF_F` are expanded into the transition basis.
+
+### IPA and checks
 
 For the IPA, `PG` diagonalizes H and S once per spatial star. `ALL` also pairs stars related by time reversal
 when C4T passes. A failure at C4T falls back to the spatial list unless strict. C7T checks the kernel later.
@@ -664,7 +714,7 @@ symmetry supplied. The direct gap includes the scissor shift. The `NONE` and `TR
 `BSE_SYM_AVERAGE= T`, still diagonalize at every k.
 
 The basis file needs species, centres, l and m in orbital order. Spinors use the SIESTA spin-major layout.
-`BSE_CENTER_FILE` supplies the optional position matrix. The check rejects finite temperature, q paths,
+`BSE_CENTER_FILE` supplies the optional position matrix. The symmetry path rejects finite temperature, q paths,
 Hamiltonian checkpoint input or output, exciton–phonon files, spin exchange and multilayer TPV. `ALL` needs
 a mesh closed under k → −k. Check the input before using averaging on a deliberately distorted system.
 It can remove small physical terms. The log gives the maximum change to each matrix.
@@ -680,7 +730,9 @@ It can remove small physical terms. The log gives the maximum change to each mat
 * **C10** gives the multiplicity of each irrep, dimension, Frobenius–Schur indicator, vector content, parity
   counts and projected block storage and work. The sum of dimension times multiplicity must equal the number
   of transitions. `python3 utils/bse_memory_estimate.py input.dat --symmetry-log out/log_bse_optics.dat`
-  reads these sizes and the IPA count. Use `--symmetry check` or `--symmetry full` for estimates before a run.
+  reads these sizes and the IPA count. With a PG input it estimates the largest LAPACK workspace from
+  the block orders. Use `--symmetry pg` with a check report to estimate the solve, or `--symmetry check`
+  or `--symmetry full` to estimate the diagnostics.
 
 With the same symmetry options, `bin/wtb_symmetry.x` runs C1–C5 and C10 and prints site permutations and
 integer offsets. It computes the band subspaces needed for C10. It omits kernel restrictions and optical checks,
@@ -696,6 +748,8 @@ From a scratch copy, `make test-symmetry` runs the model and Fortran driver test
 the Python round trips and `make test-bse-sym` runs application checks. The last target also compares the
 reconstructed IPA with a direct diagonalization at every k of the same projected model. It checks occupations,
 energies, the gap, the band subspaces in the overlap metric and the three dipoles in a common band gauge.
+It compares PG with `BSE_SYM= NONE` and `BSE_SYM_AVERAGE= T` on the same model, including the direct and
+exchange form factors, folded kernel, four LAPACK drivers, partial spectra and ground-state density.
 Set `PYTHON` on the make command if needed. Pass `--model DIR` to `tests/test_sym_roundtrip.py` or
 `tests/test_bse_sym_app.py` to also check a SIESTA h-BN or graphene directory with `tb-NP.bin`, `basis_set-NP`
 and `tb-NP_r.dat`. When running the application script directly, add `--ipa-driver build/tests/test_sym_ipa.x`
