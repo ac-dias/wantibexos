@@ -93,7 +93,52 @@ module bse_formfactor
 	public :: ff_layer_contract
 	public :: ff_exchange_element
 
+#ifdef MPI
+	public :: ff_share_kernel
+#endif
+
 contains
+#ifdef MPI
+subroutine ff_share_kernel(ff,dim,node)
+	! Rank zero has already checked the mesh and contracted the exchange
+	! vertices. Workers only need the direct Q slabs and the resulting U.
+	use mpi
+	implicit none
+	type(ff_data),intent(inout) :: ff
+	integer,intent(in) :: dim,node
+	integer :: meta(13),ierr
+	integer(8) :: count
+	integer,parameter :: comm=MPI_COMM_WORLD,chunk=1048576
+	if (node==0) meta=[ff%norb,ff%nr,ff%ndir,ff%ng,ff%mesh,ff%klo,ff%khi]
+	call MPI_Bcast(meta,size(meta),MPI_INTEGER,0,comm,ierr)
+	call MPI_Bcast(ff%exchange,1,MPI_LOGICAL,0,comm,ierr)
+	if (node/=0) then
+		ff%direct=.true.
+		ff_count=ff_count+1
+		ff%id=ff_count
+		ff%norb=meta(1)
+		ff%nr=meta(2)
+		ff%ndir=meta(3)
+		ff%nq=ff%ndir
+		ff%ng=meta(4)
+		ff%mesh=meta(5:7)
+		ff%klo=meta(8:10)
+		ff%khi=meta(11:13)
+		allocate(ff%rcart(3,ff%nr),ff%f(ff%norb,ff%norb,ff%nr,ff%ndir))
+		allocate(ff%qkey(ff%klo(1):ff%khi(1),ff%klo(2):ff%khi(2),ff%klo(3):ff%khi(3)))
+		if (ff%exchange) allocate(ff%u(max(1,ff%ng),dim))
+	end if
+	call MPI_Bcast(ff%rcart,size(ff%rcart),MPI_REAL,0,comm,ierr)
+	call MPI_Bcast(ff%qkey,size(ff%qkey),MPI_INTEGER,0,comm,ierr)
+	count=int(ff%norb,8)**2*ff%nr*ff%ndir
+	call bse_mpi_bcast_complex_blocks(ff%f,count,0,comm,ierr,chunk)
+	if (ierr/=MPI_SUCCESS) call bse_mpi_collective_abort('sharing direct form factors',ierr)
+	if (ff%exchange) then
+		call bse_mpi_bcast_complex_blocks(ff%u,size(ff%u,kind=8),0,comm,ierr,chunk)
+		if (ierr/=MPI_SUCCESS) call bse_mpi_collective_abort('sharing exchange vectors',ierr)
+	end if
+end subroutine
+#endif
 
 
 subroutine ff_read(filename,ff,ok,message,direct_only)

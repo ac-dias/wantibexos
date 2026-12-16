@@ -1,9 +1,14 @@
 module sym_pg
-	use input_variables, only: nc,nv,outputfolder,tmcoef,cpol,dtfull,bsealgo,bse_nstates,bsewf,excwf0,excwff
+	use input_variables, only: nc,nv,outputfolder,tmcoef,cpol,dtfull,bseff,bse_nstates,bsewf,excwf0,excwff
 	use sym_model, only: sym_state,sym_fail,sym_note
 	use sym_ipa, only: bands
-	use sym_blocks, only: kernel_view,pg_star,pg_block,pg_basis,pg_build
-	use sym_lapack, only: pg_eigensystem,real_eigensystem
+	use sym_blocks, only: kernel_view,pg_star,pg_basis,pg_build
+	use sym_dist, only: process_grid,pg_block,layout_blocks,solve_block,project_amplitudes,block_column,close_grid
+#ifdef MPI
+	use mpi
+	use sym_blocks, only: share_stars
+	use bse_formfactor, only: ff_share_kernel
+#endif
 	use bse_formfactor, only: ff_data
 	use bse_q_optics, only: rmn_data
 	use bse_tables, only: open_bse_tables,write_ipa_tables,write_bse_row
@@ -13,26 +18,26 @@ module sym_pg
 	private
 	public :: pg_solve
 	type projected
-		complex(8),allocatable :: dip(:,:,:) ! copy, Cartesian direction, partner
+		complex(8),allocatable :: amp(:,:,:) ! Cartesian direction, partner, retained level
 	end type
 contains
-	subroutine pg_solve(s,b,view,rmn,ff,seed_d,tr_d,dip,m,take)
+	subroutine pg_solve(s,b,view,rmn,ff,seed_d,tr_d,dip,m,take,node,nodes)
 		type(sym_state),intent(in) :: s
-		type(bands),intent(in) :: b
+		type(bands),intent(inout) :: b
 		type(kernel_view),intent(in) :: view
 		type(rmn_data),intent(in) :: rmn
-		type(ff_data),intent(in) :: ff
+		type(ff_data),intent(inout) :: ff
 		complex(8),allocatable,intent(inout) :: seed_d(:,:,:,:),tr_d(:,:,:)
-		complex(8),intent(in) :: dip(:,:,:)
-		integer,intent(in) :: m(:)
+		complex(8),allocatable,intent(in) :: dip(:,:,:)
+		integer,intent(in) :: m(:),node,nodes
 		logical,intent(in) :: take(:)
 		type(pg_star),allocatable :: stars(:)
 		type(pg_block),allocatable :: blocks(:)
+		type(process_grid) :: g
 		type(projected),allocatable :: optical(:)
-		integer :: nstates,j,d,nev,p
-		logical :: vectors
+		complex(8),allocatable :: proj(:,:,:)
+		integer :: nstates,j,d,p,owner,ierr
 		character(3) :: mode
-		character(6) :: driver
 		real(8) :: t0,t1,t2,t3
 		character(240) :: msg
 
@@ -41,59 +46,68 @@ contains
 		if (bse_nstates>0) nstates=min(bse_nstates,nstates)
 		if (bsewf.and.excwff>nstates) call sym_fail(trim(mode)//': EXC_WF_F exceeds the merged BSE_NSTATES count')
 		t0=omp_get_wtime()
-		call pg_basis(s,b,seed_d,tr_d,m,stars)
-		deallocate(seed_d,tr_d)
+		call layout_blocks(s,m,node,nodes,g,blocks)
+		if (node==0) then
+			call pg_basis(s,b,seed_d,tr_d,m,stars)
+			deallocate(seed_d)
+		end if
+		deallocate(tr_d)
+#ifdef MPI
+		if (g%active) then
+			call share_stars(s,b,stars,node)
+			if (node/=0) allocate(b%st(4,b%nt*b%nk))
+			call MPI_Bcast(b%st,size(b%st),MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+			if (bseff) call ff_share_kernel(ff,b%nt*b%nk,node)
+		else if (node/=0) then
+			call close_grid(g)
+			return
+		end if
+#endif
 		t1=omp_get_wtime()
-		call pg_build(s,b,view,rmn,ff,stars,m,blocks)
+		call pg_build(s,b,view,rmn,ff,stars,m,blocks,g)
 		t2=omp_get_wtime()
 		allocate(optical(size(m)))
 		do j=1,size(m)
 			if (m(j)==0) cycle
 			d=s%ir%dim(j)
-			nev=min(m(j),1+(nstates-1)/d)
-			blocks(j)%nev=nev
+			blocks(j)%nev=min(m(j),1+(nstates-1)/d)
 			p=blocks(j)%peer
-			if (blocks(j)%owner/=j) then
-				! The conjugate block has the same spectrum and conjugate
-				! eigenvectors in the paired bases. Store only its energies.
-				blocks(j)%energy=blocks(p)%energy(:nev)
-				msg='ALL '//trim(s%ir%label(j))//' conjugate of '//trim(s%ir%label(p))
-				call sym_note(msg)
-			else
-				vectors=take(j).or.take(p)
-				driver=bsealgo
-				if (blocks(j)%real_form) driver='ssy'//bsealgo(4:)
-				write(msg,'(5a,2(a,i0),a,l1)') trim(mode),' ',trim(s%ir%label(j)),' ',trim(driver), &
-					' size ',m(j),' retained ',nev,' vectors ',vectors
-				call sym_note(msg)
-				if (blocks(j)%real_form) then
-					call real_eigensystem(bsealgo,blocks(j)%hr,nev,vectors,blocks(j)%energy)
-				else
-					call pg_eigensystem(bsealgo,blocks(j)%h,nev,vectors,blocks(j)%energy)
+			owner=blocks(j)%owner
+			if (owner/=j) then
+				if (node==0) then
+					blocks(j)%energy=blocks(owner)%energy(:blocks(j)%nev)
+					call sym_note('ALL '//trim(s%ir%label(j))//' conjugate of '//trim(s%ir%label(owner)))
 				end if
+			else
+				call solve_block(g,blocks(j),s%ir%label(j),take(j).or.take(p),mode)
 			end if
-			if (take(j)) call project_dipoles(stars,j,m(j),d,dip,optical(j))
+			if (.not.take(j)) cycle
+			if (node/=0.and..not.blocks(owner)%distributed) cycle
+			allocate(proj(m(j),3,d))
+			if (node==0) call project_dipoles(stars,j,d,dip,proj)
+			call project_amplitudes(g,blocks(owner),owner/=j,proj,optical(j)%amp)
+			deallocate(proj)
 		end do
 		t3=omp_get_wtime()
 		write(msg,'(a,3f12.4)') trim(mode)//' wall seconds (basis, build, solve and dipoles) ',t1-t0,t2-t1,t3-t2
-		call sym_note(msg)
-		call write_levels(s,b,stars,blocks,optical,dip,nstates)
+		if (node==0) call sym_note(msg)
+		if (node==0.or.bsewf) call write_levels(s,b,stars,blocks,optical,dip,nstates,g)
+		call close_grid(g)
 	end subroutine
 
-	subroutine project_dipoles(stars,j,m,d,dip,out)
+	subroutine project_dipoles(stars,j,d,dip,out)
 		type(pg_star),intent(in) :: stars(:)
-		integer,intent(in) :: j,m,d
+		integer,intent(in) :: j,d
 		complex(8),intent(in) :: dip(:,:,:)
-		type(projected),intent(out) :: out
+		complex(8),intent(out) :: out(:,:,:)
 		integer :: a,r,i
-		allocate(out%dip(m,3,d))
-		out%dip=0
+		out=0
 		do a=1,size(stars)
 			associate(v=>stars(a)%basis(j))
 			if (v%last<v%first) cycle
 			do i=1,d
 				do r=1,size(stars(a)%k)
-					out%dip(v%first:v%last,:,i)=out%dip(v%first:v%last,:,i)+ &
+					out(v%first:v%last,:,i)=out(v%first:v%last,:,i)+ &
 						matmul(conjg(transpose(v%e(:,:,i,r))),dip(:,:,stars(a)%k(r)))
 				end do
 			end do
@@ -119,15 +133,9 @@ contains
 		if (abs(sum(abs(psi)**2)-1)>1.e-3) call sym_fail('PG: unnormalized exciton wavefunction')
 	end subroutine
 
-	subroutine strengths(x,dip,act)
-		complex,intent(in) :: x(:)
-		complex(8),intent(in) :: dip(:,:)
+	subroutine strengths(z,act)
+		complex(8),intent(in) :: z(3)
 		real,intent(out) :: act(8)
-		complex(8) :: z(3)
-		integer :: i
-		do i=1,3
-			z(i)=dot_product(x,dip(:,i))
-		end do
 		act=0
 		act(:3)=real(abs(z)**2)
 		if (dtfull) act(4:6)=real([z(1)*conjg(z(2)),z(1)*conjg(z(3)),z(2)*conjg(z(3))],kind=kind(act))
@@ -151,15 +159,16 @@ contains
 		call write_ipa_tables(b%nk,nc,nv,b%k,b%occ,stt,transpose(b%e),hr(:,1),hr(:,2),hr(:,3),hr(:,4),hr(:,5),tmcoef)
 	end subroutine
 
-	subroutine write_levels(s,b,stars,blocks,optical,dip,nstates)
+	subroutine write_levels(s,b,stars,blocks,optical,dip,nstates,g)
 		type(sym_state),intent(in) :: s
 		type(bands),intent(in) :: b
 		type(pg_star),intent(in) :: stars(:)
 		type(pg_block),intent(in) :: blocks(:)
 		type(projected),intent(in) :: optical(:)
-		complex(8),intent(in) :: dip(:,:,:)
+		type(process_grid),intent(in) :: g
+		complex(8),allocatable,intent(in) :: dip(:,:,:)
 		integer,intent(in) :: nstates
-		integer :: next(size(blocks)),j,i,l,d,state,p,u,nlevel,first
+		integer :: next(size(blocks)),j,i,l,d,state,p,u,nlevel,first,owner,ierr
 		integer,allocatable :: ir(:),idx(:),stt(:,:)
 		real :: energy,act(8),f(3)
 		complex,allocatable :: psi(:,:),x(:)
@@ -169,56 +178,65 @@ contains
 		! Merge the already ordered spectra. Ties keep the canonical irrep order.
 		! Check the requested wavefunctions before opening any result files.
 		allocate(ir(nstates),idx(nstates))
-		next=1
-		state=1
-		nlevel=0
-		do while (state<=nstates)
-			j=0
-			energy=huge(1.)
-			do i=1,size(blocks)
-				if (next(i)>blocks(i)%nev) cycle
-				if (blocks(i)%energy(next(i))>=energy) cycle
-				j=i
-				energy=blocks(i)%energy(next(i))
+		if (g%rank==0) then
+			next=1
+			state=1
+			nlevel=0
+			do while (state<=nstates)
+				j=0
+				energy=huge(1.)
+				do i=1,size(blocks)
+					if (next(i)>blocks(i)%nev) cycle
+					if (blocks(i)%energy(next(i))>=energy) cycle
+					j=i
+					energy=blocks(i)%energy(next(i))
+				end do
+				if (j==0) call sym_fail(trim(mode)//': incomplete merged spectrum')
+				nlevel=nlevel+1
+				ir(nlevel)=j
+				idx(nlevel)=next(j)
+				next(j)=next(j)+1
+				d=s%ir%dim(j)
+				if (bsewf.and.state<=excwff.and.state+d-1>=excwf0.and..not.allocated(optical(j)%amp)) &
+					call sym_fail(trim(mode)//': BSE_WF needs the excluded irrep '//trim(s%ir%label(j))// &
+						'. Include it in BSE_SYM_IRREPS.')
+				state=state+d
 			end do
-			if (j==0) call sym_fail(trim(mode)//': incomplete merged spectrum')
-			nlevel=nlevel+1
-			ir(nlevel)=j
-			idx(nlevel)=next(j)
-			next(j)=next(j)+1
-			d=s%ir%dim(j)
-			if (bsewf.and.state<=excwff.and.state+d-1>=excwf0.and..not.allocated(optical(j)%dip)) &
-				call sym_fail(trim(mode)//': BSE_WF needs the excluded irrep '//trim(s%ir%label(j))// &
-					'. Include it in BSE_SYM_IRREPS.')
-			state=state+d
-		end do
-		stt=transpose(b%st)
-		if (bsewf) allocate(psi(b%nt,b%nk))
-		call open_bse_tables(outputfolder,tmcoef)
-		call ipa_output(b,dip,stt)
-		open(newunit=u,file=trim(outputfolder)//'bse_irreps.dat',status='replace',action='write')
-		write(u,'(a)') '# first_state energy_eV irrep dimension fxx fyy fzz'
+			stt=transpose(b%st)
+			if (bsewf) allocate(psi(b%nt,b%nk))
+			call open_bse_tables(outputfolder,tmcoef)
+			call ipa_output(b,dip,stt)
+			open(newunit=u,file=trim(outputfolder)//'bse_irreps.dat',status='replace',action='write')
+			write(u,'(a)') '# first_state energy_eV irrep dimension fxx fyy fzz'
+		end if
+#ifdef MPI
+		! Only ranks contributing to a requested wavefunction need to
+		! follow the merge. Never collect an entire eigenvector matrix.
+		if (g%active.and.bsewf) then
+			call MPI_Bcast(nlevel,1,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+			call MPI_Bcast(ir,nlevel,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+			call MPI_Bcast(idx,nlevel,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+		end if
+#endif
 		state=1
 		do l=1,nlevel
 			j=ir(l)
 			p=idx(l)
 			d=s%ir%dim(j)
-			energy=blocks(j)%energy(p)
 			first=state
-			! Convert only one retained column, shared by all partners.
-			if (allocated(optical(j)%dip)) then
-				if (blocks(j)%real_form) then
-					x=cmplx(blocks(j)%hr(:,p))
-				else if (blocks(j)%owner/=j) then
-					x=conjg(blocks(blocks(j)%owner)%h(:,p))
-				else
-					x=blocks(j)%h(:,p)
-				end if
+			if (bsewf.and.state<=excwff.and.state+d-1>=excwf0) then
+				owner=blocks(j)%owner
+				call block_column(g,blocks(owner),j/=owner,p,x)
 			end if
+			if (g%rank/=0) then
+				state=state+d
+				cycle
+			end if
+			energy=blocks(j)%energy(p)
 			f=0
 			do i=1,d
 				act=0
-				if (allocated(optical(j)%dip)) call strengths(x,optical(j)%dip(:,:,i),act)
+				if (allocated(optical(j)%amp)) call strengths(optical(j)%amp(:,i,p),act)
 				! Report the complete multiplet even if the last one straddles the cut.
 				f=f+act(:3)
 				if (state>nstates) cycle
@@ -231,6 +249,7 @@ contains
 			end do
 			write(u,'(i0,1x,es16.8,1x,a,1x,i0,3(1x,es16.8))') first,energy,trim(s%ir%label(j)),d,f
 		end do
+		if (g%rank/=0) return
 		close(u)
 		close(301)
 		close(302)

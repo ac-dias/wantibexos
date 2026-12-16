@@ -114,7 +114,7 @@ def change_file(p, kind):
     f.write_text('\n'.join(rows) + '\n')
 
 
-def test_blocks(run, models):
+def test_blocks(run, models, ranks, elpa):
     """Compare the blocks with the full complex solve of exactly the same averaged model."""
     worst_energy = worst_strength = worst_spectrum = 0.
     comparisons = 0
@@ -126,9 +126,9 @@ def test_blocks(run, models):
     def rows(path):
         return [list(map(float, r.split())) for r in path.read_text().splitlines() if r.strip() and '#' not in r]
 
-    def estimate(path):
+    def estimate(path, nodes=1):
         return subprocess.check_output([sys.executable, ROOT / 'utils/bse_memory_estimate.py',
-                                        path.parent / 'input.dat', '--symmetry-log',
+                                        path.parent / 'input.dat', '--ranks', str(nodes), '--symmetry-log',
                                         path / 'log_bse_optics.dat'], text=True)
 
     def levels(path):
@@ -376,7 +376,85 @@ def test_blocks(run, models):
     dark = solve(BSE_SYM_IRREPS='"A1p"', BSE_WF='T', EXC_WF_I=3, EXC_WF_F=3)
     assert (dark / 'exc_wf_3.dat').exists() and not (dark / 'exc_wf_1.dat').exists()
     assert all(max(map(abs, row[1:])) < 1.e-5 for row in rows(dark / 'bse_oscf.dat'))
-    solve(BSE_ALGO='"elpa1"', reject='PG requires BSE_ALGO')
+    if ranks > 1:
+        def grid(path, expected):
+            log = (path / 'log_bse_optics.dat').read_text()
+            line = next(row for row in log.splitlines() if row.startswith('MPI block grid '))
+            assert f'tile 64 distributed {expected} ' in line, (path, line)
+            assert line in estimate(path, ranks), (path, line)
+            if expected:
+                total, high = map(int, re.search(r'MPI seed k pairs across ranks (\d+) max per rank (\d+)', log).groups())
+                distinct = int(re.search(r'(?:PG|ALL) seed k pairs (\d+) of ', log)[1])
+                assert total > high > 0 and high <= distinct <= total
+            return log
+
+        # Even the largest block has just eleven copies. Every matrix must
+        # take the rank-zero path on this grid, including ELPA requests.
+        assert 'rank 0 (empty grid tile)' in grid(alias, 0)
+        if elpa:
+            tiny = solve(tr=True, BSE_ALGO='"elpa"', BSE_NSTATES=5)
+            compare(tiny, ref)
+            assert 'ssyevr' in grid(tiny, 0)
+        if ranks in (2, 4):
+            # Orders 43, 52 and 88, 105 exercise both decisions on the
+            # same grid. The first Ep doublet needs distributed columns.
+            mesh = dict(NGX=12, NGY=12, NTHREADS=2)
+            reference = solve(full=True, **mesh, **wf, **spec)
+            for tr in (False, True):
+                for algo in (['cheev', 'elpa1', 'elpa2'] if elpa else ['cheev']):
+                    opts = dict(mesh, tr=tr, BSE_ALGO=f'"{algo}"', BSE_SYM_IRREPS='BRIGHT')
+                    path = solve(**opts, **wf, **spec)
+                    compare(path, reference, per_level=False, spectra=True)
+                    assert max(abs(x-y) for x, y in zip(density(path, 576), density(reference, 576))) < 1.e-3
+                    log = grid(path, 2)
+                    if not tr and algo == 'cheev':
+                        pg_reference = path
+                    else:
+                        compare_by_label(path, pg_reference)
+                    driver = ('pssyev' if tr else 'pcheev') if algo == 'cheev' else (algo if tr else 'elpa1')
+                    assert f'Ep {driver} size 105 retained 105 vectors T' in log
+                    assert f'Epp {driver} size 88 retained 88 vectors F' in log
+                    assert 'rank 0 (empty grid tile)' in log
+                    assert log.count('MPI ELPA verified') == (2 if algo.startswith('elpa') else 0)
+                    partial = solve(**opts, **wf, BSE_NSTATES=15)
+                    compare(partial, reference)
+                    assert f'Ep {driver} size 105 retained 8 vectors T' in grid(partial, 2)
+            # Mixed real and conjugate complex blocks, all distributed.
+            mesh = dict(NGX=16, NGY=16, NTHREADS=2)
+            reference = solve('c3h', full=True, **mesh, **spec)
+            for algo in (['cheev', 'elpa2'] if elpa else ['cheev']):
+                opts = dict(mesh, tr=True, BSE_ALGO=f'"{algo}"')
+                path = solve('c3h', **opts, **wf, **spec)
+                compare(path, reference, per_level=False, spectra=True)
+                log = grid(path, 4)
+                assert '2Ep conjugate of 1Ep' in log
+                if algo == 'elpa2':
+                    compare_by_label(path, c3h_reference)
+                    assert '1Ep elpa1' in log and 'Ap elpa2' in log and log.count('MPI ELPA verified') == 4
+                else:
+                    c3h_reference = path
+                    assert '1Ep pcheev' in log and 'Ap pssyev' in log
+                # Time reversal maps the density at k to the density at -k.
+                a, b = (rows(path / f'exc_den_{j}.dat') for j in (1, 2))
+                assert len(a) == len(b) == 256 and abs(sum(x[-1] for x in a)-1) < 1.e-3
+                for x, y in itertools.product(range(16), repeat=2):
+                    assert abs(a[16*x+y][-1]-b[16*(-x % 16)+(-y % 16)][-1]) < 2.e-4
+                partial = solve('c3h', **opts, BSE_NSTATES=8, BSE_SYM_IRREPS='BRIGHT')
+                compare(partial, reference, per_level=False)
+                assert 'retained 8 vectors F' in grid(partial, 4)
+            # The identity subgroup makes one distributed block. These cases
+            # cannot pass if the workers lack exchange vectors or folded images.
+            for name, kw, tr in [('hbn', dict(ff='direct', NBANDSV=4, NBANDSC=4), False),
+                                 ('hbn', dict(ff='exchange', NBANDSV=4, NBANDSC=4), True),
+                                 ('hbn-2x2', {}, False), ('hbn-soc', {}, True)]:
+                opts = dict(kw, BSE_SYM_GROUP='"1"', NTHREADS=2)
+                reference = solve(name, full=True, **opts)
+                path = solve(name, tr=tr, **opts)
+                compare(path, reference, per_level=False)
+                grid(path, 1)
+    solve(BSE_ALGO='"unknown"', reject='PG requires BSE_ALGO')
+    if ranks == 1:
+        solve(BSE_ALGO='"elpa1"', reject='requires an MPI')
     solve(BSE_NSTATES=1, reject='EXC_WF_F', **wf)
     solve(BSE_SYM_IRREPS='BRIGHT', BSE_WF='T', EXC_WF_I=3, EXC_WF_F=3, reject='excluded irrep')
     solve(ff='broken', reject='C7:')
@@ -394,7 +472,10 @@ def main():
     parser.add_argument('--model', type=Path, action='append', default=[], help='optional raw SIESTA model directory')
     parser.add_argument('--mpiexec', type=Path)
     parser.add_argument('--ranks', type=int, default=2)
+    parser.add_argument('--elpa', action='store_true', help='also exercise ELPA on distributed symmetry blocks')
     args = parser.parse_args()
+    if args.elpa and (not args.mpiexec or args.ranks not in (2, 4)):
+        parser.error('--elpa needs --mpiexec and --ranks 2 or 4')
     exe = args.executable.resolve(strict=True)
     root = Path(tempfile.mkdtemp(prefix='wtb-sym-app-'))
     count = 0
@@ -595,7 +676,7 @@ def main():
     assert 'C9 warning' not in run(BSE_SYM_IRREPS='BRIGHT')
     ops = '"' + ','.join(str(i) for i in range(1,49)) + '"'
     assert group_order(run('rocksalt', BSE_SYM_GROUP=ops)) == 48
-    run(BSE_SYM_CHECK='F', BSE_ALGO='"elpa1"', reject='ALL requires BSE_ALGO')
+    run(BSE_SYM_CHECK='F', BSE_ALGO='"unknown"', reject='ALL requires BSE_ALGO')
     for key, val in dict(DFT='W', TEMP=1, BSE_BND='T', BSE_HAM_SAVE='T', BSE_HAM_READ='T',
                          BSE_EPH_FILE='"absent"', SPIN_EXC=1, TPV_LAYERS=2).items():
         run(**{key: val}, PARAMS_FILE='"missing.dat"', reject=key)
@@ -606,7 +687,7 @@ def main():
     for variant in ('shift', 'permute'):
         assert summary(run(variant=variant)) == summary(base)
         compare_spectra(avg, run(variant=variant, solve=True, BSE_SYM_AVERAGE='T'))
-    test_blocks(run, args.model)
+    test_blocks(run, args.model, args.ranks if args.mpiexec else 1, args.elpa)
     if args.utility:
         for name in ('hbn', 'graphene-2x1', 'pmmn', 'hbn-2x2'):
             first = run(name, utility=args.utility, variant='shift')

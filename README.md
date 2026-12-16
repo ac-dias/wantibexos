@@ -402,19 +402,21 @@ ELPA uses the existing 64-by-64 BLACS block-cyclic distribution.  ELPA builds
 both triangles of the Hermitian matrix
 and needs an additional distributed local matrix for the eigenvectors while
 diagonalizing, so its matrix construction work and peak memory are respectively
-about twice and one extra local BSE matrix per MPI rank.  Executables built
-without `-DELPA` reject `BSE_ALGO=elpa1`, `elpa2` and `elpa` explicitly; all
-other distributed choices continue to use ScaLAPACK `PCHEEV`.  A Hamiltonian
-saved with `BSE_HAM_SAVE= T` by one ELPA solver can be read by the other.
+about twice and one extra local BSE matrix per MPI rank. Executables built
+without `-DELPA` reject `BSE_ALGO=elpa1`, `elpa2` and `elpa` explicitly. Other
+distributed choices use ScaLAPACK `PCHEEV` for complex matrices and `PSSYEV`
+for real matrices. Both ELPA drivers can read a full Hamiltonian saved by either
+driver with `BSE_HAM_SAVE= T`. The space-group solver selects a driver for each
+block as described below.
 
 `BSE_NSTATES= n` makes ELPA compute only the `n` lowest eigenpairs, the optical
 strengths of those states, and nothing for the others.  `bse_oscf.dat` and
 `bse_oscf-pol.dat` then have `n` rows, and the spectra (`SPEC= T`), the exciton
 lifetimes and the photoluminescence sum over those states: they are complete
 only below the energy of the last one, which `log_bse_optics.dat` gives.  A value
-above the dimension of the Hamiltonian means all the states.  The complex
-space-group solver (`BSE_SYM= PG` or `ALL`, below) also accepts `BSE_NSTATES` with
-LAPACK.  `EXC_WF_F` must fit in the retained state list.  The
+above the dimension of the Hamiltonian means all the states. The space-group solver
+(`BSE_SYM= PG` or `ALL`, below) also accepts `BSE_NSTATES` with LAPACK and
+ScaLAPACK. `EXC_WF_F` must fit in the retained state list. The
 spectra add to `CSHIFT` ten times the mean level spacing of the states in
 `bse_oscf.dat` (`avgsme`, `optics.F90`), which with fewer states differs from its
 value with all of them (`log_bse_optics.dat` gives it): to compare with a run
@@ -675,9 +677,8 @@ operations generate their partner rows on the star. Each basis column is stored 
 
 The kernel uses one row of k points per star. OpenMP assigns each pair of stars to one thread, keeping
 all band pairs for a given pair of k points together. The code accumulates each irrep matrix directly and
-uses Hermiticity for the opposite triangle. In an MPI run the ranks share the IPA and sewing work.
-Rank zero builds and diagonalizes the blocks with OpenMP and LAPACK. Use `cheev`, `cheevd`, `cheevr` or
-`cheevx`. Distributed block diagonalization is pending.
+uses Hermiticity for the opposite triangle. With one process, `BSE_ALGO` selects the LAPACK driver
+`cheev`, `cheevd`, `cheevr` or `cheevx`.
 
 With `ALL`, the grey group adds time reversal to the spatial operations. If it joins two distinct
 spatial stars, the kernel needs just one representative for the pair. The log reports the number of
@@ -705,7 +706,36 @@ numbers. The full matrix stores 1,679,616 complex numbers (12.81 MiB).
 | `ALL` | 37 | 6,615 of 11,988 | 0.534 MiB, real |
 
 The log gives the matrix storage separately from the sparse basis and fast vertex table.
-LAPACK workspace is allocated for one block at a time.
+The solver allocates workspace for one block at a time.
+
+#### MPI distribution of the space-group blocks
+
+The ranks share the irreducible IPA and sewing calculations. Rank zero constructs the sparse star
+basis once so that all ranks use the same phases and partner ordering. The independent matrices
+share one BLACS grid with 64×64 tiles. Each matrix has its own block-cyclic layout. If any process
+would have zero rows or columns, rank zero builds and solves that block with LAPACK. For example,
+a 2×2 grid distributes orders above 64. Smaller blocks can coexist with distributed blocks.
+
+* With `cheev`, `cheevd`, `cheevr` or `cheevx`, distributed blocks use ScaLAPACK `PCHEEV` or `PSSYEV`.
+  Rank zero uses the requested LAPACK driver for small blocks.
+* With an ELPA build and at least two ranks, `elpa` and `elpa1` select the one-stage solver.
+  `elpa2` selects two stages for real blocks and one stage for complex blocks because of the
+  complex two-stage failure described above. Each ELPA solve checks its own spectral bounds and,
+  for a complete spectrum, its trace. Small blocks use `cheevr` or `ssyevr` on rank zero.
+  `log_bse_optics.dat` records the driver, order and retained levels of every independent block.
+
+Each rank evaluates the seed rows and columns needed by its local tiles. Keeping each star's
+copies together limits repeated work. ScaLAPACK reads the upper triangle. ELPA needs both triangles,
+so the owner of a lower tile computes the adjoint of the corresponding upper projection. The matrices
+stay distributed throughout the build and solve. The log gives the distinct k pairs, the sum of
+evaluations across ranks and the largest count on any one rank. With `BSE_FF`, workers receive the
+direct form factors and, when enabled, the contracted exchange vectors.
+
+The ranks contract their local eigenvector entries with the projected dipoles and sum the three
+complex amplitudes per partner on rank zero. Only `BSE_WF` collects eigenvector columns, one
+requested level at a time. Rank zero merges the levels and writes the same tables as a serial run.
+
+#### Outputs and partial spectra
 
 * Every level of a block contributes `d` states to the energy-ordered `bse_oscf.dat` and, with `CPOL= T`,
   `bse_oscf-pol.dat`. The IPA and optional transition tables retain the full mesh.
@@ -716,10 +746,12 @@ LAPACK workspace is allocated for one block at a time.
   An explicit list selects the named irreps. In both cases the other blocks supply eigenvalues with zero
   strength, preserving the state count and the broadening for that count. Omitting a bright irrep removes
   its optical contribution. `BSE_WF= T` requires all requested states to belong to selected blocks.
-* With `BSE_NSTATES= n`, each block supplies up to `ceil(n/d)` levels. `cheevr` and `cheevx` can solve
-  just that range. `cheev` and `cheevd` diagonalize the block and retain the required levels. The merged
-  list is cut to `n` states. If the cut splits a multiplet, `bse_irreps.dat` still gives its full dimension
-  and summed strengths. Choose a cut after a complete multiplet for its full optical response.
+* With `BSE_NSTATES= n`, each block supplies up to `ceil(n/d)` levels. ELPA receives this limit
+  as `nev`. LAPACK `cheevr`, `cheevx` and their real counterparts can solve just that range.
+  ScaLAPACK and the other LAPACK drivers diagonalize the block and retain the required levels.
+  The merged list is cut to `n` states. If the cut splits a multiplet, `bse_irreps.dat` still gives
+  its full dimension and summed strengths. Choose a cut after a complete multiplet for its full
+  optical response.
   Only states requested by `EXC_WF_I` through `EXC_WF_F` are expanded into the transition basis.
 
 ### h-BN with form factors
@@ -728,7 +760,7 @@ A 36×36 SIESTA h-BN run with two valence and two conduction bands gives 5,184 s
 The table uses the same model and form factors averaged by `wtb_symmetrize.py --tr` for all three
 solves. It includes exchange with a 100 eV cutoff (220 G vectors), `COULOMB_POT= V2DTAVG`,
 `EDIEL= 3.5` and `BSE_ALGO= cheevd`. These are single wall-clock measurements with GNU Fortran 15,
-`-O2 -fcheck=bounds`, four OpenMP threads and one OpenBLAS thread. The total includes input,
+`-O2 -fcheck=bounds`, one process, four OpenMP threads and one OpenBLAS thread. The total includes input,
 checks and output. The offline averaging step is separate.
 
 | Solver | Build (s) | Solve (s) | Total (s) | Matrices (MiB) | Peak RSS (MiB) |
@@ -752,6 +784,34 @@ of the peak strength. Matching the 3,455 levels by irrep and copy between `PG` a
 gives a maximum difference of 0.090% of the peak. For `ALL` and the full complex solve,
 a Lorentzian convolution with 30 meV half-width on a 10 meV grid from 7 to 25 eV gives
 a maximum difference of 0.094% of the peak.
+
+#### MPI on the same 36×36 mesh
+
+The table below uses the same averaged model and four OpenMP threads in total, split evenly
+over the processes on one machine. Each row is a separate run with one OpenBLAS thread per
+process. Wall time includes process launch. Matrix storage and peak RSS are maxima over
+processes. The last column compares all 5,184 sorted energies with the full complex result.
+
+| Mode | Driver | Processes | Wall (s) | Matrices (MiB) | Peak RSS (MiB) | Max energy error (meV) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `ALL` | `SSYEVD` | 1 | 1.93 | 8.54 | 294.4 | 0.137 |
+| `ALL` | `PSSYEV` | 2 | 3.03 | 4.53 | 327.3 | 0.143 |
+| `ALL` | `PSSYEV` | 4 | 4.65 | 2.41 | 320.8 | 0.127 |
+| `ALL` | ELPA 1-stage | 2 | 3.68 | 4.53 | 323.1 | 0.139 |
+| `ALL` | ELPA 2-stage | 4 | 4.50 | 2.41 | 323.3 | 0.136 |
+| `PG` | `PCHEEV` | 2 | 4.59 | 9.06 | 333.2 | 0.126 |
+| `PG` | ELPA 1-stage | 4 | 6.80 | 4.81 | 308.8 | 0.115 |
+
+All six blocks are distributed in each MPI run. For this mesh, the single-process `ALL` solve
+was fastest and had the lowest peak RSS. Each rank holds a copy of the direct form factors and
+exchange vectors. Four ranks evaluated the 86,724 distinct `ALL` k pairs 165,311 times in total
+with ScaLAPACK and 219,962 times with ELPA.
+
+Matching levels by irrep and copy against single-process `ALL`, the largest difference in a
+level's strength was 1.03% of the peak. Two `Ep` doublets near 15.648 eV, only 0.018 meV apart
+in the serial run, exchange strength between solvers. Their combined in-plane strength varied
+by less than 0.024% of that pair's strength. With the same 30 meV Lorentzian broadening as above,
+all six MPI spectra agreed with the full complex calculation to within 0.10% of its peak.
 
 ### IPA and checks
 
@@ -783,8 +843,10 @@ It can remove small physical terms. The log gives the maximum change to each mat
 * **C10** gives the multiplicity of each irrep, dimension, Frobenius–Schur indicator, vector content, parity
   counts and projected block storage and work. The sum of dimension times multiplicity must equal the number
   of transitions. `python3 utils/bse_memory_estimate.py input.dat --symmetry-log out/log_bse_optics.dat`
-  reads these sizes and the IPA count. With a `PG` or `ALL` input it estimates the largest LAPACK workspace
-  from the block orders. Use `--symmetry pg` or `--symmetry all` with a check report to estimate the solve.
+  reads these sizes and the IPA count. With a `PG` or `ALL` input, add `--ranks 4` to estimate the
+  largest matrix allocation per rank, the additional distributed eigenvector matrix and the LAPACK
+  workspace for blocks on rank zero. The estimate excludes internal ScaLAPACK and ELPA workspaces.
+  Use `--symmetry pg` or `--symmetry all` with a check report to estimate the solve.
   The `ALL` estimate uses complex `PG` storage unless C10 confirms time reversal. Use `--symmetry check`
   or `--symmetry full` to estimate the diagnostics.
 
@@ -809,6 +871,18 @@ Set `PYTHON` on the make command if needed. Pass `--model DIR` to `tests/test_sy
 `tests/test_bse_sym_app.py` to also check a SIESTA h-BN or graphene directory with `tb-NP.bin`, `basis_set-NP`
 and `tb-NP_r.dat`. When running the application script directly, add `--ipa-driver build/tests/test_sym_ipa.x`
 for the full-mesh comparison on each rank.
+
+For MPI, build the executable and IPA driver with the same MPI compiler and run the script from
+the scratch copy. The following command exercises ScaLAPACK, ELPA and the rank-zero fallback.
+
+```
+python3 tests/test_bse_sym_app.py bin/wtb.x --ipa-driver build/tests/test_sym_ipa.x \
+    --mpiexec "$(command -v mpiexec)" --ranks 4 --elpa
+```
+
+Repeat with `--ranks 2` for a 1×2 grid. Omit `--elpa` for a build with ScaLAPACK alone.
+The MPI tests check mixed block sizes, real and conjugate complex blocks, selected eigenvectors,
+partial spectra, optical strengths, wavefunctions and the per-rank matrix estimate.
 
 Input file format
 -----------------
@@ -881,9 +955,10 @@ BSE memory estimates
 Before allocating a dense BSE Hamiltonian, the BSE log and standard output now
 report its exact storage as a default-precision complex matrix (8 bytes per
 element). Optical BSE reports both the global dense equivalent and, for a
-distributed run, the rank-zero local block. Finite-Q BSE reports the full
-per-active-rank matrix, because MPI-over-Q assigns complete Q sectors rather
-than distributing one Hamiltonian.
+distributed run, the rank-zero local block. For `BSE_SYM= PG` or `ALL` the log gives the
+combined block storage and, with MPI, the maximum matrix storage on any rank. Use
+`--symmetry-log` with a C10 report for these estimates. Finite-Q BSE reports the full
+matrix per active rank because MPI-over-Q assigns complete Q sectors to ranks.
 
 For a pre-run estimate, use:
 

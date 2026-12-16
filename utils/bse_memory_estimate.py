@@ -437,7 +437,7 @@ def print_qpath_estimate(
 
 def print_symmetry_estimate(nk: int, nc: int, nv: int, model: HamiltonianInfo, position: bool,
                             formfactors: tuple[int, int], mode: str, report: Path | None,
-                            algorithm: str, nstates: int) -> None:
+                            algorithm: str, nstates: int, ranks: int = 1) -> None:
     """Dominant check and block solver allocations. C10 gives exact multiplicities without a solver run."""
     dim = nk * nc * nv
     n, nr = model.basis, model.nvec
@@ -450,6 +450,7 @@ def print_symmetry_estimate(nk: int, nc: int, nv: int, model: HamiltonianInfo, p
     print(f"\nBSE {mode.upper()} block solve" if solve else f"\nBSE symmetry diagnostics ({mode})")
     blocks = [(1, 1, dim)]  # dimension, Frobenius-Schur indicator, multiplicity
     seeds = partner_entries = None
+    distributed = 0
     if report:
         text = report.read_text(encoding="utf-8")
         size = re.search(r"C5 mesh (\d+) ", text)
@@ -507,27 +508,61 @@ def print_symmetry_estimate(nk: int, nc: int, nv: int, model: HamiltonianInfo, p
         print(f"  Largest predicted block: {max(m for _, _, m in blocks)}")
     if solve:
         if not report:
-            print(f"  {mode.upper()} block matrices on rank zero, upper bound: {human_bytes(COMPLEX_BYTES * dim**2)}")
-        # A single block is diagonalized at a time. Count Z only for a range solver.
-        # LAPACK may return a larger optimal work array in its workspace query.
-        largest_work = 0
+            print(f"  {mode.upper()} block matrices, upper bound: {human_bytes(COMPLEX_BYTES * dim**2)}")
+        # Match the BLACS layout, including complete matrices on rank zero
+        # when even one process would have no rows or columns. Conjugate
+        # irreps have identical orders, so count one of every two equal sizes.
+        rows, columns = process_grid(ranks)
+        matrices = [0] * ranks
+        largest_z = largest_work = fallback = 0
+        unpaired = set()
+        driver = "cheevr" if algorithm in ("elpa", "elpa1", "elpa2") else algorithm
         for d, fs, m in blocks:
+            if not m:
+                continue
+            if tr and fs == 0:
+                if (d, m) in unpaired:
+                    unpaired.remove((d, m))
+                    continue
+                unpaired.add((d, m))
+            real_basis = tr and fs == 1
+            width = REAL_BYTES if real_basis else COMPLEX_BYTES
+            if ranks > 1 and min(numroc(m, 64, rows - 1, rows), numroc(m, 64, columns - 1, columns)) > 0:
+                distributed += 1
+                sizes = local_matrix_bytes(m, ranks, width)
+                matrices = [x + y for x, y in zip(matrices, sizes)]
+                largest_z = max(largest_z, max(sizes))
+                continue
+            matrices[0] += width * m * m
+            fallback += 1
             if m < 2:
                 continue
-            real_basis = tr and fs == 1
-            work = serial_workspace_bytes(algorithm, m, real_basis)
-            if algorithm in ("cheevr", "cheevx"):
-                columns = min(m, ((nstates or dim) + d - 1) // d)
-                work -= (REAL_BYTES if real_basis else COMPLEX_BYTES) * m * (m - columns)
-            if algorithm == "cheevx":
+            work = serial_workspace_bytes(driver, m, real_basis)
+            if driver in ("cheevr", "cheevx"):
+                retained = min(m, ((nstates or dim) + d - 1) // d)
+                work -= width * m * (m - retained)
+            if driver == "cheevx":
                 work += m * INTEGER_BYTES  # idx(2*m) also serves as IFAIL
             largest_work = max(largest_work, work)
-        print(f"  Largest single-block {algorithm} workspace (full vectors, LAPACK minima): {human_bytes(largest_work)}")
+        if unpaired:
+            raise ValueError("unmatched conjugate block in C10 report")
+        if ranks > 1 and report:
+            print(f"  MPI block grid {rows} x {columns} tile 64 distributed {distributed} "
+                  f"max matrix bytes per rank {max(matrices)}")
+            print(f"  Block matrices on the busiest rank: {human_bytes(max(matrices))}, "
+                  f"{fallback} LAPACK blocks on rank zero")
+            print(f"  Largest additional distributed eigenvector matrix per rank: {human_bytes(largest_z)}")
+            print("  ScaLAPACK and ELPA internal workspaces are excluded.")
+        elif ranks > 1:
+            print("  A C10 report is needed for the distributed allocation and rank-zero fallback counts.")
+        if fallback and (ranks == 1 or report):
+            print(f"  Largest single-block {driver} workspace (full vectors, LAPACK minima): {human_bytes(largest_work)}")
         if seeds:
             print(f"  Seed sewing matrices on rank zero: {human_bytes(16 * nb**2 * seeds * ng)}")
         # In a star of size r, sum(d*m_star) = r*nt. Every partner has r*nt entries.
+        location = "per rank" if distributed else "on rank zero"
         if partner_entries:
-            print(f"  Sparse partner columns on rank zero: {human_bytes(16 * partner_entries)}")
+            print(f"  Sparse partner columns {location}: {human_bytes(16 * partner_entries)}")
         else:
             star = (ng or 48) * (2 if tr or mode == "all" and not report else 1)
             print(f"  Sparse partner columns, upper bound: {human_bytes(16 * nt**2 * nk * min(nk, star))}")
@@ -549,9 +584,11 @@ def print_symmetry_estimate(nk: int, nc: int, nv: int, model: HamiltonianInfo, p
     if ng:
         print(f"  Mesh images and reciprocal shifts per rank: {human_bytes(4 * INTEGER_BYTES * ng * nk)}")
     if images is not None:
-        print(f"  Fast vertex table on rank zero: {human_bytes(COMPLEX_BYTES * nb**2 * images)}")
+        placement = "maximum in report" if distributed else "on rank zero"
+        print(f"  Fast vertex table {placement}: {human_bytes(COMPLEX_BYTES * nb**2 * images)}")
     if sum(formfactors):
-        print(f"  Form factors and exchange vectors on rank zero: {human_bytes(sum(formfactors))}")
+        placement = "per rank, upper bound" if distributed else "on rank zero"
+        print(f"  Form factors and exchange vectors {placement}: {human_bytes(sum(formfactors))}")
     print("  Components only. Lifetimes overlap and additional temporaries depend on the model.")
     if not report:
         print("  Use --symmetry-log with a completed check for IPA and image counts and block sizes.")
@@ -631,7 +668,8 @@ def main() -> int:
                 if dft != "S" or qpath_selected:
                     raise ValueError("symmetry checks require DFT=S and the optical path")
                 print_symmetry_estimate(nk, nc, nv, hamiltonian, bool(data.text("BSE_CENTER_FILE", "")),
-                                        formfactors, symmetry, args.symmetry_log, algorithm, data.integer("BSE_NSTATES", 0))
+                                        formfactors, symmetry, args.symmetry_log, algorithm, data.integer("BSE_NSTATES", 0),
+                                        args.ranks)
             else:
                 real_basis = data.logical("BSE_REAL") or data.text("BSE_SYM", "NONE").upper() == "TR"
                 print_optical_estimate(nk, dimension, hamiltonian.basis, hamiltonian.nvec, nc, nv, dft,

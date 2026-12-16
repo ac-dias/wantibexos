@@ -5,6 +5,10 @@ module sym_blocks
 	use hamiltonian_input_variables, only: w90basis,nvec,rvec,rlat,ovp
 	use sym_model, only: sym_state,sym_centres,sym_fail,sym_note
 	use sym_ipa, only: bands
+	use sym_dist, only: pg_block,process_grid
+#ifdef MPI
+	use mpi
+#endif
 	use sym_time, only: tr_real_basis,tr_complex_pair
 	use bse_formfactor, only: ff_data
 	use bse_fastkernel, only: fk_setup,fk_active,fk_free
@@ -12,7 +16,10 @@ module sym_blocks
 	use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 	implicit none
 	private
-	public :: kernel_view,transition,kernel_block,pg_star,pg_block,pg_basis,pg_build
+	public :: kernel_view,transition,kernel_block,pg_star,pg_basis,pg_build
+#ifdef MPI
+	public :: share_stars
+#endif
 
 	type kernel_view
 		real,allocatable :: k(:,:),centres(:,:)
@@ -22,20 +29,13 @@ module sym_blocks
 	end type
 	type local_basis
 		integer :: first,last
+		logical :: has_row=.false.,has_col=.false.
 		complex(8),allocatable :: e(:,:,:,:) ! transition, local copy, partner, point in star
 	end type
 	type pg_star
 		integer,allocatable :: k(:) ! the seed is first
 		logical :: paired=.false. ! two spatial stars related by time reversal
 		type(local_basis),allocatable :: basis(:)
-	end type
-	type pg_block
-		integer :: owner,peer
-		logical :: real_form
-		real,allocatable :: hr(:,:)
-		complex,allocatable :: h(:,:)
-		real,allocatable :: energy(:)
-		integer :: nev=0
 	end type
 contains
 	subroutine init_view(view,b)
@@ -287,40 +287,94 @@ contains
 		end do
 	end subroutine
 
-	subroutine pg_build(s,b,view,rmn,ff,stars,m,blocks)
+#ifdef MPI
+	subroutine share_stars(s,b,stars,node)
+		! The SVD and T factorization have arbitrary gauges. Send the
+		! actual sparse columns from rank zero, in the order used for C10.
+		type(sym_state),intent(in) :: s
+		type(bands),intent(in) :: b
+		type(pg_star),allocatable,intent(inout) :: stars(:)
+		integer,intent(in) :: node
+		integer :: a,j,ns,nj,nk,info(2+2*s%n),ierr
+		nj=s%ir%nirr
+		ns=merge(size(s%grey),size(s%seeds),s%tr)
+		if (node/=0) allocate(stars(ns))
+		do a=1,ns
+			associate(star=>stars(a))
+			if (node==0) then
+				info(1:2)=[size(star%k),merge(1,0,star%paired)]
+				info(3:2+nj)=star%basis%first
+				info(3+nj:2+2*nj)=star%basis%last
+			end if
+			call MPI_Bcast(info,2+2*nj,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+			nk=info(1)
+			if (node/=0) then
+				allocate(star%k(nk),star%basis(nj))
+				star%paired=info(2)/=0
+				star%basis%first=info(3:2+nj)
+				star%basis%last=info(3+nj:2+2*nj)
+			end if
+			call MPI_Bcast(star%k,nk,MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+			do j=1,nj
+				associate(v=>star%basis(j))
+				if (node/=0) allocate(v%e(b%nt,v%last-v%first+1,s%ir%dim(j),nk))
+				if (v%last>=v%first) call share_columns(v%e,size(v%e,kind=8))
+				end associate
+			end do
+			end associate
+		end do
+	end subroutine
+
+	subroutine share_columns(e,n)
+		complex(8),intent(inout) :: e(*)
+		integer(8),intent(in) :: n
+		integer(8) :: pos
+		integer :: ierr
+		do pos=1,n,1048576
+			call MPI_Bcast(e(pos),int(min(1048576_8,n-pos+1)),MPI_DOUBLE_COMPLEX,0,MPI_COMM_WORLD,ierr)
+			if (ierr/=MPI_SUCCESS) call sym_fail('MPI: sharing symmetry columns')
+		end do
+	end subroutine
+#endif
+
+	subroutine pg_build(s,b,view,rmn,ff,stars,m,blocks,g)
 		type(sym_state),intent(in) :: s
 		type(bands),intent(in) :: b
 		type(kernel_view),intent(in) :: view
 		type(rmn_data),intent(in) :: rmn
 		type(ff_data),intent(in) :: ff
-		type(pg_star),intent(in) :: stars(:)
+		type(pg_star),intent(inout) :: stars(:)
 		integer,intent(in) :: m(:)
-		type(pg_block),allocatable,intent(out) :: blocks(:)
+		type(pg_block),intent(inout) :: blocks(:)
+		type(process_grid),intent(in) :: g
 		logical :: needr(b%nk),needc(b%nk)
-		integer :: i,a,c,nimg,ns
-		integer(8) :: pairs,nelem,nreal,ncomplex
+		integer :: i,a,c,nimg,ns,ierr,counts(3)
+		integer(8) :: pairs,nelem,nreal,ncomplex,logical_pairs,work(2)
 		real(8) :: t1,t2,dev
 		character(240) :: msg
 		character(3) :: mode
 		mode=merge('ALL','PG ',s%tr)
 		ns=size(stars)
-		allocate(blocks(size(m)))
 		nreal=0
 		ncomplex=0
 		do i=1,size(m)
 			associate(z=>blocks(i))
-			z%real_form=s%tr.and.s%ir%fs(i)==1
-			z%peer=i
-			if (s%tr.and.s%ir%fs(i)==0) z%peer=s%ir%conj(i)
-			z%owner=min(i,z%peer)
-			if (z%owner/=i) cycle
+			if (z%owner/=i.or.m(i)==0) cycle
 			if (z%real_form) then
 				nreal=nreal+int(m(i),8)**2
-				allocate(z%hr(m(i),m(i)))
+				allocate(z%hr(z%nr,z%nc))
 			else
 				ncomplex=ncomplex+int(m(i),8)**2
-				allocate(z%h(m(i),m(i)))
+				allocate(z%h(z%nr,z%nc))
 			end if
+			! Each star has a contiguous range of copies in every irrep,
+			! possibly crossing one or more BLACS tile boundaries.
+			do a=1,ns
+				associate(v=>stars(a)%basis(i))
+				v%has_row=any(z%row(v%first:v%last)>0)
+				v%has_col=any(z%col(v%first:v%last)>0)
+				end associate
+			end do
 			end associate
 		end do
 		nelem=nreal+ncomplex
@@ -331,39 +385,113 @@ contains
 			write(msg,'(a,i0,a,i0,a,f12.3)') 'PG sum(n_Gamma^2) ',nelem,' largest block ',maxval(m), &
 				' complex matrices MiB ',nelem*8.d0/2**20
 		end if
-		call sym_note(msg)
+		if (g%rank==0) call sym_note(msg)
 		if (.not.bseff) then
 			needr=.false.
-			do i=1,ns
-				needr(stars(i)%k(1))=.true.
+			needc=.false.
+			do a=1,ns
+				do c=a,ns
+					if (.not.needed(stars(a),stars(c),blocks)) cycle
+					needr(stars(a)%k(1))=.true.
+					needc(stars(c)%k)=.true.
+				end do
 			end do
-			needc=.true.
 			call fk_setup(w90basis,nvec,b%nb,b%nk,rvec,ovp,view%k,rlat,b%v,sym_centres, &
 				max(1,bse_qfold),needr,needc,.false.,nimg,t1,t2)
 			fk_active=.true.
-			write(msg,'(a,i0,a,i0,a,i0)') trim(mode)//' fast seed rows ',ns,' columns ',b%nk,' images ',nimg
-			call sym_note(msg)
+			counts=[count(needr),count(needc),nimg]
+#ifdef MPI
+			if (g%active) call MPI_Allreduce(MPI_IN_PLACE,counts,3,MPI_INTEGER,MPI_MAX,MPI_COMM_WORLD,ierr)
+#endif
+			write(msg,'(a,i0,a,i0,a,i0)') trim(mode)//' fast seed rows ',counts(1),' columns ',counts(2),' images ',counts(3)
+			if (g%active) msg=trim(msg)//' (maxima per rank)'
+			if (g%rank==0) call sym_note(msg)
 		end if
-		! Each star pair owns disjoint submatrices in every irrep. Hermiticity
-		! gives the transposed pair, so build just the upper triangle of pairs.
-		! Keep all band pairs at one (seed k, column k) on the same thread.
+		! No redistribution. For ELPA the owner of a lower tile computes
+		! the adjoint of the same upper seed projection as its counterpart.
+		! Keep all transitions of a (seed k, column k) pair on one thread.
 		pairs=0
+		logical_pairs=0
 		dev=0
-		!$omp parallel do collapse(2) schedule(dynamic) reduction(+:pairs) reduction(max:dev)
+		!$omp parallel do collapse(2) schedule(dynamic) reduction(+:pairs,logical_pairs) reduction(max:dev)
 		do a=1,ns
 			do c=1,ns
 				if (c<a) cycle
+				! Count a pair once if the two stars share an irrep, even
+				! when more than one rank owns part of its projection.
+				if (g%active.and.g%rank==0) then
+					if (any(stars(a)%basis%first<=stars(a)%basis%last.and. &
+						stars(c)%basis%first<=stars(c)%basis%last)) logical_pairs=logical_pairs+size(stars(c)%k)
+				end if
+				if (.not.needed(stars(a),stars(c),blocks)) cycle
 				call project_pair(view,b,rmn,ff,stars(a),stars(c),a==c,blocks,dev)
 				pairs=pairs+size(stars(c)%k)
 			end do
 		end do
 		!$omp end parallel do
 		if (fk_active) call fk_free()
-		write(msg,'(a,i0,a,i0,a,es12.4)') trim(mode)//' seed k pairs ',pairs,' of ',int(ns,8)*b%nk, &
+		if (.not.g%active) logical_pairs=pairs
+#ifdef MPI
+		if (g%active) then
+			call MPI_Allreduce(MPI_IN_PLACE,dev,1,MPI_DOUBLE_PRECISION,MPI_MAX,MPI_COMM_WORLD,ierr)
+			call MPI_Allreduce(pairs,work(1),1,MPI_INTEGER8,MPI_SUM,MPI_COMM_WORLD,ierr)
+			call MPI_Allreduce(pairs,work(2),1,MPI_INTEGER8,MPI_MAX,MPI_COMM_WORLD,ierr)
+			if (g%rank==0) then
+				write(msg,'(a,i0,a,i0)') 'MPI seed k pairs across ranks ',work(1),' max per rank ',work(2)
+				call sym_note(msg)
+			end if
+		end if
+#endif
+		write(msg,'(a,i0,a,i0,a,es12.4)') trim(mode)//' seed k pairs ',logical_pairs,' of ',int(ns,8)*b%nk, &
 			' projection error ',dev
-		call sym_note(msg)
+		if (g%rank==0) call sym_note(msg)
 		if (dev>=huge(dev)) call sym_fail('PG: nonfinite BSE element')
 		if (dev>1.d-4) call sym_fail(trim(mode)//': failed Hermiticity or reality of a projected block')
+	end subroutine
+
+	pure logical function owns_patch(u,v,stage)
+		type(local_basis),intent(in) :: u,v
+		integer,intent(in) :: stage
+		owns_patch=(u%has_row.and.v%has_col).or.(stage>0.and.v%has_row.and.u%has_col)
+	end function
+
+	logical function needed(left,right,blocks)
+		type(pg_star),intent(in) :: left,right
+		type(pg_block),intent(in) :: blocks(:)
+		integer :: j
+		needed=.false.
+		do j=1,size(blocks)
+			needed=owns_patch(left%basis(j),right%basis(j),blocks(j)%stage)
+			if (needed) return
+		end do
+	end function
+
+	subroutine store_patch(block,u,v,z,adjoint)
+		type(pg_block),intent(inout) :: block
+		type(local_basis),intent(in) :: u,v
+		complex(8),intent(in) :: z(:,:)
+		logical,intent(in) :: adjoint
+		integer :: i,j,li,lj
+		complex(8) :: value
+		if (.not.u%has_row.or..not.v%has_col) return
+		do j=1,v%last-v%first+1
+			lj=block%col(v%first+j-1)
+			if (lj==0) cycle
+			do i=1,u%last-u%first+1
+				li=block%row(u%first+i-1)
+				if (li==0) cycle
+				if (adjoint) then
+					value=conjg(z(j,i))
+				else
+					value=z(i,j)
+				end if
+				if (block%real_form) then
+					block%hr(li,lj)=real(value)
+				else
+					block%h(li,lj)=cmplx(value)
+				end if
+			end do
+		end do
 	end subroutine
 
 	subroutine project_pair(view,b,rmn,ff,left,right,diagonal,blocks,dev)
@@ -394,7 +522,7 @@ contains
 			associate(u=>left%basis(j),v=>right%basis(j))
 			na=size(u%e,2)
 			nb=size(v%e,2)
-			if (na==0.or.nb==0) cycle
+			if (.not.owns_patch(u,v,blocks(j)%stage)) cycle
 			d=size(u%e,3)
 			allocate(z(na,nb))
 			call seed_trace(u,v,h,z)
@@ -418,11 +546,8 @@ contains
 				dev=max(dev,maxval(abs(z-conjg(transpose(z)))/(1.d0+abs(z))))
 				z=0.5d0*(z+conjg(transpose(z)))
 			end if
-			if (blocks(j)%real_form) then
-				blocks(j)%hr(u%first:u%last,v%first:v%last)=real(z,kind=kind(1.))
-			else
-				blocks(j)%h(u%first:u%last,v%first:v%last)=cmplx(z)
-			end if
+			call store_patch(blocks(j),u,v,z,.false.)
+			if (blocks(j)%stage>0.and..not.diagonal) call store_patch(blocks(j),v,u,z,.true.)
 			deallocate(z)
 			end associate
 		end do

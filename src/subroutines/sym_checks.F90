@@ -178,7 +178,7 @@ contains
 		integer :: ierr
 #endif
 		type(sym_state),intent(inout) :: s
-		type(bands),intent(in) :: b
+		type(bands),intent(inout) :: b
 		type(rmn_data),intent(in) :: rmn
 		type(ff_data),intent(inout) :: ff
 		logical,intent(in) :: standalone
@@ -293,8 +293,7 @@ contains
 				end if
 			end do
 		end do
-		if (node/=0) return
-		if (.not.standalone) then
+		if (node==0.and..not.standalone) then
 			if (fk_active) call fk_free()
 			fk_active=.false.
 			write(line,'(a,es12.4)') 'C8 max sewing unitarity error ',unit
@@ -320,11 +319,19 @@ contains
 				if (bse_sym_irreps=='BRIGHT'.or.bse_sym_strict) call sym_fail('C9: BRIGHT requires covariant dipoles')
 			end if
 		end if
-		call prediction(s,chi,nt*nk,m,take)
+		if (node==0) call prediction(s,chi,nt*nk,m,take)
 		if (solve) then
 			! With T, the last operation checked (ig=0) leaves D_Theta(k) in d.
-			deallocate(left,right,h,hg,pairs,uc,test)
-			call pg_solve(s,b,view,rmn,ff,seed_d,d,dip,m,take)
+			if (node==0) deallocate(left,right,h,hg,pairs)
+			deallocate(uc,test)
+#ifdef MPI
+			! C7T can change the choice of spatial or grey stars after
+			! the IPA. Every rank must follow the same block sequence.
+			call MPI_Bcast(s%tr,1,MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
+			call MPI_Bcast(m,size(m),MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
+			call MPI_Bcast(take,size(take),MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
+#endif
+			call pg_solve(s,b,view,rmn,ff,seed_d,d,dip,m,take,node,nodes)
 		end if
 		if (.not.standalone.and.bseff) call ff_destroy(ff)
 	end subroutine

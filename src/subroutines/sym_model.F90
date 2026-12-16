@@ -84,6 +84,9 @@ contains
 	subroutine sym_validate(standalone)
 		logical,intent(in) :: standalone
 		integer :: u
+#if defined(MPI) && defined(ELPA)
+		integer :: nproc,ierr
+#endif
 		call upper(bse_sym)
 		call upper(bse_sym_check)
 		select case (bse_sym_check)
@@ -124,8 +127,15 @@ contains
 			if (.not.bse) call sym_fail(trim(bse_sym)//' requires BSE=T')
 			select case (bsealgo)
 			case ('cheev','cheevd','cheevr','cheevx')
+			case ('elpa','elpa1','elpa2')
+#if !defined(MPI) || !defined(ELPA)
+				call sym_fail(trim(bse_sym)//' requires an MPI build with ELPA support for '//trim(bsealgo))
+#else
+				call MPI_Comm_size(MPI_COMM_WORLD,nproc,ierr)
+				if (nproc<2) call sym_fail(trim(bsealgo)//' requires an MPI run with at least two ranks')
+#endif
 			case default
-				call sym_fail(trim(bse_sym)//' requires BSE_ALGO= cheev, cheevd, cheevr or cheevx')
+				call sym_fail(trim(bse_sym)//' requires BSE_ALGO= cheev, cheevd, cheevr, cheevx, elpa1 or elpa2')
 			end select
 			if (bsewf.and.(excwf0<1.or.excwff<excwf0)) call sym_fail('invalid EXC_WF_I or EXC_WF_F')
 		end if
