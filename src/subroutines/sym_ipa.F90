@@ -3,6 +3,7 @@ module sym_ipa
 	! the original full-mesh order for the optical and BSE matrix elements.
 	use input_variables, only: ngrid,mshift,nc,nv,nthreads,dft,exc,nocpf,fermishift,mag,sme
 	use hamiltonian_input_variables
+	use bse_realbasis, only: rb_partners,rb_spin_map
 	use sym_model, only: sym_state,sym_centres,sym_note,sym_fail
 	use sym_orbitals, only: so_apply_ug
 	use bse_q_optics, only: rmn_data,rmn_dfts_dipoles
@@ -94,6 +95,7 @@ contains
 		end do
 		deallocate(occ,e)
 		call fill_stars(s,b,reps,ntr)
+		if (s%tr) call time_gauge(s,b,node)
 		b%egap=minval(b%e(nv+1,:)-b%e(nv,:))
 		if (node/=0) return
 		allocate(st(nk*b%nt,4))
@@ -104,6 +106,40 @@ contains
 		call sym_note(line)
 		write(line,'(a,es15.7,a,i0)') 'IPA direct gap (eV) ',b%egap,' transitions ',nk*b%nt
 		call sym_note(line)
+	end subroutine
+
+	subroutine time_gauge(s,b,node)
+		type(sym_state),intent(in) :: s
+		type(bands),intent(inout) :: b
+		integer,intent(in) :: node
+		integer :: k,nself
+		integer,allocatable :: partner(:),pmap(:)
+		real,allocatable :: sign(:)
+		real :: de,ds,emax,smax
+		logical :: ok
+		character(180) :: msg
+		allocate(partner(b%nk))
+		call rb_partners(b%nk,b%k,rlat,1.e-4,partner,nself,ok,s%partner)
+		if (.not.ok) call sym_fail('C5: inconsistent time-reversal partners')
+		if (.not.s%basis%soc) return
+		allocate(pmap(w90basis),sign(w90basis))
+		call rb_spin_map(dft,w90basis,pmap,sign)
+		emax=0
+		smax=0
+		do k=1,b%nk
+			if (partner(k)/=k) cycle
+			if (mod(b%occ(k),2)/=0.or.mod(nv,2)/=0.or.mod(nc,2)/=0) &
+				call sym_fail('C8: incomplete Kramers doublets at a self-conjugate k')
+			call rb_kramers_gauge(dft,w90basis,nvec,rvec,ovp,b%k(k,1),b%k(k,2),b%k(k,3),pmap,sign,b%nb, &
+				b%e(:,k),b%v(:,:,k),de,ds)
+			emax=max(emax,de)
+			smax=max(smax,ds)
+		end do
+		if (node==0) then
+			write(msg,'(a,i0,a,2es12.4)') 'C8 Kramers gauge at ',nself,' TRIM, max splitting (eV) and S error ',emax,smax
+			call sym_note(msg)
+		end if
+		if (max(emax,smax)>1.e-3) call sym_fail('C8: Kramers pairing failed')
 	end subroutine
 
 	subroutine check_windows(occ,e)

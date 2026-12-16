@@ -413,7 +413,7 @@ strengths of those states, and nothing for the others.  `bse_oscf.dat` and
 lifetimes and the photoluminescence sum over those states: they are complete
 only below the energy of the last one, which `log_bse_optics.dat` gives.  A value
 above the dimension of the Hamiltonian means all the states.  The complex
-space-group solver (`BSE_SYM= PG`, below) also accepts `BSE_NSTATES` with
+space-group solver (`BSE_SYM= PG` or `ALL`, below) also accepts `BSE_NSTATES` with
 LAPACK.  `EXC_WF_F` must fit in the retained state list.  The
 spectra add to `CSHIFT` ten times the mean level spacing of the states in
 `bse_oscf.dat` (`avgsme`, `optics.F90`), which with fewer states differs from its
@@ -550,13 +550,13 @@ matrix elements, the solvers and the post-processing are those above):
    orbital must have the same centre); otherwise the run stops. A model with a real $H(\mathbf R)$ keeps $U=1$ (spinors without SOC
    included). The gauge of the pairs is $\psi_{n\bar{\mathbf k}}=U\psi^*_{n\mathbf k}$.
 2. *Kramers partners at the self-conjugate k points.* At $\bar{\mathbf k}=\mathbf k$ the partner of a band is another band of the
-   Kramers doublet, $T\psi_{2j-1}=\psi_{2j}$ and $T\psi_{2j}=-\psi_{2j-1}$ (the code keeps the first eigenvector of each doublet
-   and builds the second as $U\psi^*_{2j-1}$). The partner of $a=(v,c,\mathbf k)$ is then $\bar a=(\bar v,\bar c,\mathbf k)$, another
+   Kramers doublet, $T\psi_{2j-1}=\psi_{2j}$ and $T\psi_{2j}=-\psi_{2j-1}$ (the code keeps the first eigenvector of an isolated
+   doublet and builds the second as $U\psi^*_{2j-1}$). The partner of $a=(v,c,\mathbf k)$ is then $\bar a=(\bar v,\bar c,\mathbf k)$, another
    transition of the same k point, and no unpaired $|e\rangle$ functions remain: every function belongs to an $s,t$ couple.
    The bands of the window must therefore be whole doublets there: **`NBANDSV` and `NBANDSC` even** (the Fermi level must
    not cut a doublet, `NOCPF` even) on a mesh that has self-conjugate points, otherwise the run stops. A mesh shifted by half a
-   step has none and takes any number of bands. Doublets that touch each other at a self-conjugate point (an accidental
-   fourfold degeneracy) are refused.
+   step has none and takes any number of bands. When several doublets coincide, the code selects each new pair in
+   the orthogonal complement of the previous pairs using the overlap matrix $S$ and checks the final Gram matrix.
 3. *Signs.* With $\sigma_n=+1$ for the first and $-1$ for the second member of a doublet and $\sigma_a=\sigma_c\sigma_v$, the
    time-reversed state is $\tilde a=\Theta a=\sigma_a\bar a$, and $\Theta\tilde a=a$ because $\sigma_{\bar n}=-\sigma_n$. Everything above
    holds with $\bar a\to\tilde a$: $H_{\tilde a\tilde b}=H_{ab}^*$, $h_2=H_{a\tilde b}=\sigma_bH_{a\bar b}$,
@@ -641,8 +641,8 @@ BSE_SYM_CHECK= F
 BSE_ALGO= "cheevr"
 ```
 
-To check the model and predict the blocks without solving, change the symmetry settings. The following
-example also tests time reversal.
+For a solve with space-group symmetry and time reversal, change `BSE_SYM` to `ALL` and keep
+`BSE_SYM_CHECK= F`. To check the model and predict the blocks without solving, use the following settings.
 
 ```text
 BSE_SYM= ALL
@@ -657,8 +657,8 @@ blocks at those pairs. `FULL` checks both triangles of the entire matrix and acc
 
 | Input | Default | Effect |
 | --- | --- | --- |
-| `BSE_SYM` | `NONE` | `TR` enables the existing `BSE_REAL` solver. `PG` uses complex space-group blocks. `ALL` also checks time reversal and currently supports diagnostics only. `PG` with `BSE_REAL= T` means `ALL`. |
-| `BSE_SYM_CHECK` | `F` | `T` or `FULL` selects diagnostics. A check by itself selects `PG`. With `PG`, `F` runs the sampled checks and continues to the solve. |
+| `BSE_SYM` | `NONE` | `TR` enables the existing `BSE_REAL` solver. `PG` uses complex space-group blocks. `ALL` also uses time reversal for real blocks and conjugate pairs. `PG` with `BSE_REAL= T` means `ALL`. |
+| `BSE_SYM_CHECK` | `F` | `T` or `FULL` selects diagnostics. A check by itself selects `PG`. With `PG` or `ALL`, `F` runs the sampled checks and continues to the solve. |
 | `BSE_SYM_GROUP` | `AUTO` | Select a closed subgroup with quoted operation numbers from the report, e.g. `"1,7"` or `"1-12"`. |
 | `BSE_SYM_IRREPS` | `ALL` | Select the blocks for eigenvectors and oscillator strengths. Accepts `BRIGHT` or exact labels such as `"Ep,A2pp"`. |
 | `BSE_SYM_TOL` | `1e-3` | Site tolerance in Å. |
@@ -666,7 +666,7 @@ blocks at those pairs. `FULL` checks both triangles of the entire matrix and acc
 | `BSE_SYM_STRICT` | `F` | Refuse failed requested operations, failed time reversal or optical checks. Limit the matrix tolerance to at most `1e-5` before scaling to expose small perturbations. |
 | `BSE_SYM_AVERAGE` | `F` | With `NONE` or `TR` and `BSE= T`, run the existing full solver on the in-memory projected model. |
 
-### Complex space-group blocks
+### Space-group blocks with and without time reversal
 
 Each star is the set of distinct points reached from one representative k. At that representative, the
 sewing matrices give the action on electron–hole pairs. For an irrep of dimension `d`, the code uses all
@@ -677,13 +677,35 @@ The kernel uses one row of k points per star. OpenMP assigns each pair of stars 
 all band pairs for a given pair of k points together. The code accumulates each irrep matrix directly and
 uses Hermiticity for the opposite triangle. In an MPI run the ranks share the IPA and sewing work.
 Rank zero builds and diagonalizes the blocks with OpenMP and LAPACK. Use `cheev`, `cheevd`, `cheevr` or
-`cheevx`. Distributed block diagonalization and the `ALL` block solver are pending.
+`cheevx`. Distributed block diagonalization is pending.
+
+With `ALL`, the grey group adds time reversal to the spatial operations. If it joins two distinct
+spatial stars, the kernel needs just one representative for the pair. The log reports the number of
+grey stars, how many join two spatial stars and the largest error in the time-reversal basis.
+
+* For a real irrep (Frobenius–Schur indicator $+1$), a pair of stars gives the sum and the imaginary
+  difference of time-reversed columns, each normalized by $\sqrt{2}$. Within a self-conjugate star the
+  code factors the time-reversal sewing on the copies as $E^\dagger\Theta E=WW^T$ and uses $EW$.
+  The matrix is real symmetric. The four `BSE_ALGO` choices above select `ssyev`, `ssyevd`,
+  `ssyevr` and `ssyevx` respectively.
+* For conjugate irreps (indicator 0), only one complex matrix is built and solved. Its conjugate
+  supplies the other eigenvectors in the time-reversed basis. Each irrep still has its own label,
+  projected dipoles and selection in `BSE_SYM_IRREPS`.
+* With spin–orbit coupling the spinor time reversal squares to $-1$. It acts twice on a transition,
+  giving $\Theta^2=+1$. The transition sewing is $D_c\otimes D_v^*$, so mirror parities enter as
+  $p_c p_v^*$. At time-reversal invariant k points the band window must contain whole Kramers pairs.
 
 For example, SIESTA h-BN on an 18×18 mesh with two valence and two conduction bands has 1,296 transitions.
-The six matrices have orders 107, 107, 217, 108, 108 and 216. They store 139,971 complex numbers
-(1.07 MiB) compared with 1,679,616 (12.81 MiB) in the full matrix. The build evaluates 11,709 of the
-64 × 324 representative and column k pairs. The log gives the matrix storage separately from the
-sparse basis and fast vertex table. LAPACK workspace is allocated for one block at a time.
+The six matrices have orders 107, 107, 217, 108, 108 and 216. Each of the two modes stores 139,971
+numbers. The full matrix stores 1,679,616 complex numbers (12.81 MiB).
+
+| Mode | Representatives | Evaluated k pairs | Block storage |
+| --- | ---: | ---: | ---: |
+| `PG` | 64 | 11,709 of 20,736 | 1.07 MiB, complex |
+| `ALL` | 37 | 6,615 of 11,988 | 0.534 MiB, real |
+
+The log gives the matrix storage separately from the sparse basis and fast vertex table.
+LAPACK workspace is allocated for one block at a time.
 
 * Every level of a block contributes `d` states to the energy-ordered `bse_oscf.dat` and, with `CPOL= T`,
   `bse_oscf-pol.dat`. The IPA and optional transition tables retain the full mesh.
@@ -699,6 +721,37 @@ sparse basis and fast vertex table. LAPACK workspace is allocated for one block 
   list is cut to `n` states. If the cut splits a multiplet, `bse_irreps.dat` still gives its full dimension
   and summed strengths. Choose a cut after a complete multiplet for its full optical response.
   Only states requested by `EXC_WF_I` through `EXC_WF_F` are expanded into the transition basis.
+
+### h-BN with form factors
+
+A 36×36 SIESTA h-BN run with two valence and two conduction bands gives 5,184 states.
+The table uses the same model and form factors averaged by `wtb_symmetrize.py --tr` for all three
+solves. It includes exchange with a 100 eV cutoff (220 G vectors), `COULOMB_POT= V2DTAVG`,
+`EDIEL= 3.5` and `BSE_ALGO= cheevd`. These are single wall-clock measurements with GNU Fortran 15,
+`-O2 -fcheck=bounds`, four OpenMP threads and one OpenBLAS thread. The total includes input,
+checks and output. The offline averaging step is separate.
+
+| Solver | Build (s) | Solve (s) | Total (s) | Matrices (MiB) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full complex | 13.68 | 70.62 | 84.58 | 205.03 | 593.2 |
+| `BSE_REAL= T` | 19.45 | 10.73 | 30.45 | 102.52 | 380.6 |
+| `BSE_SYM= ALL` | 0.82 | 0.14 | 1.97 | 8.54 | 294.6 |
+
+`ALL` uses 127 representatives and evaluates 86,724 k pairs. Its solve time includes projecting
+the dipoles. The form factors and exchange vectors alone account for about 260 MiB of storage.
+Across the sorted spectrum, the maximum absolute difference from the full complex calculation
+is 0.137 meV for `ALL` and 0.151 meV for `BSE_REAL`.
+
+A separate full complex calculation on the raw model gives a maximum change of 1.678 meV
+and a mean absolute change of 0.284 meV on averaging. The ground state shifts by 0.032 meV,
+within the numerical spread of the solvers.
+
+At 16.196 eV the full complex eigenvectors mix a dark `A1p` state and a bright `Ep` doublet
+separated by 0.126 meV. The largest discrepancy in a single level's summed strength is 1.65%
+of the peak strength. Matching the 3,455 levels by irrep and copy between `PG` and `ALL`
+gives a maximum difference of 0.090% of the peak. For `ALL` and the full complex solve,
+a Lorentzian convolution with 30 meV half-width on a 10 meV grid from 7 to 25 eV gives
+a maximum difference of 0.094% of the peak.
 
 ### IPA and checks
 
@@ -730,8 +783,9 @@ It can remove small physical terms. The log gives the maximum change to each mat
 * **C10** gives the multiplicity of each irrep, dimension, Frobenius–Schur indicator, vector content, parity
   counts and projected block storage and work. The sum of dimension times multiplicity must equal the number
   of transitions. `python3 utils/bse_memory_estimate.py input.dat --symmetry-log out/log_bse_optics.dat`
-  reads these sizes and the IPA count. With a PG input it estimates the largest LAPACK workspace from
-  the block orders. Use `--symmetry pg` with a check report to estimate the solve, or `--symmetry check`
+  reads these sizes and the IPA count. With a `PG` or `ALL` input it estimates the largest LAPACK workspace
+  from the block orders. Use `--symmetry pg` or `--symmetry all` with a check report to estimate the solve.
+  The `ALL` estimate uses complex `PG` storage unless C10 confirms time reversal. Use `--symmetry check`
   or `--symmetry full` to estimate the diagnostics.
 
 With the same symmetry options, `bin/wtb_symmetry.x` runs C1–C5 and C10 and prints site permutations and
@@ -748,8 +802,9 @@ From a scratch copy, `make test-symmetry` runs the model and Fortran driver test
 the Python round trips and `make test-bse-sym` runs application checks. The last target also compares the
 reconstructed IPA with a direct diagonalization at every k of the same projected model. It checks occupations,
 energies, the gap, the band subspaces in the overlap metric and the three dipoles in a common band gauge.
-It compares PG with `BSE_SYM= NONE` and `BSE_SYM_AVERAGE= T` on the same model, including the direct and
+It compares `PG` and `ALL` with `BSE_SYM= NONE` and `BSE_SYM_AVERAGE= T` on the same model, including the direct and
 exchange form factors, folded kernel, four LAPACK drivers, partial spectra and ground-state density.
+It checks complex conjugate pairs, spinor wavefunctions, and recovery of `PG` when C4T or C7T fails.
 Set `PYTHON` on the make command if needed. Pass `--model DIR` to `tests/test_sym_roundtrip.py` or
 `tests/test_bse_sym_app.py` to also check a SIESTA h-BN or graphene directory with `tb-NP.bin`, `basis_set-NP`
 and `tb-NP_r.dat`. When running the application script directly, add `--ipa-driver build/tests/test_sym_ipa.x`

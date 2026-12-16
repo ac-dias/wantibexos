@@ -30,6 +30,7 @@ SUBROUTINE_NAMES := \
     sym_ipa \
     bse_tables \
     sym_lapack \
+    sym_time \
     sym_blocks \
     sym_pg \
     sym_checks \
@@ -106,7 +107,8 @@ $(SYM_OBJ)/sym_model.o: $(addprefix $(SYM_OBJ)/,sym_spglib.o sym_orbitals.o sym_
     bse_symmetry.o bse_q_optics.o bse_formfactor.o bse_realbasis.o)
 $(SYM_OBJ)/sym_ipa.o: $(SYM_OBJ)/sym_model.o
 $(SYM_OBJ)/sym_lapack.o: $(SYM_OBJ)/sym_model.o
-$(SYM_OBJ)/sym_blocks.o: $(SYM_OBJ)/sym_ipa.o $(SYM_OBJ)/bse_fastkernel.o
+$(SYM_OBJ)/sym_time.o: $(SYM_OBJ)/sym_model.o
+$(SYM_OBJ)/sym_blocks.o: $(SYM_OBJ)/sym_time.o $(SYM_OBJ)/sym_ipa.o $(SYM_OBJ)/bse_fastkernel.o
 $(SYM_OBJ)/sym_pg.o: $(SYM_OBJ)/sym_blocks.o $(SYM_OBJ)/sym_lapack.o $(SYM_OBJ)/bse_tables.o
 $(SYM_OBJ)/sym_checks.o: $(SYM_OBJ)/sym_pg.o
 $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(SYM_OBJ)/bse_tables.o

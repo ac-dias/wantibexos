@@ -127,7 +127,7 @@ program main
 
 ! BSE_REAL= T: the k mesh must be symmetric under k -> -k (and the other options it cannot take are not used); tested
 ! first, before anything is read or computed, by every rank
-    if (bse .and. bse_real) then
+    if (bse .and. bse_real .and. bse_sym/='ALL') then
 	call rb_input_check(ngrid,mshift,temp,exc,bsehamwrite .or. bsehamread,len_trim(bse_eph_file) > 0,rb_ok,rb_message)
 	if (.not. rb_ok) then
 	if (Node == 0) write(*,*) trim(rb_message)
@@ -344,7 +344,7 @@ program main
          endif
 		if (temp .eq. 0.0) then
 		
-		if (bse_sym=='PG') then
+		if (bse_sym=='PG'.or.bse_sym=='ALL') then
 			call sym_run(.false.,Node,Nodes)
 		else
 			call bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &

@@ -85,7 +85,7 @@ contains
 
 	end function rb_lwork
 
-	subroutine rb_partners(nk,kpt,rlat,tol,kbar,nself,ok)
+	subroutine rb_partners(nk,kpt,rlat,tol,kbar,nself,ok,mesh_partner)
 
 		! kbar(i): the k point of the mesh equal to -kpt(i) plus a reciprocal lattice vector, within tol in the
 		! fractional coordinates; nself: how many k points are their own partner.  ok = .false. when a k point has none
@@ -99,12 +99,13 @@ contains
 		real,intent(in) :: tol
 		integer,dimension(nk),intent(out) :: kbar
 		integer,intent(out) :: nself
+		integer,optional,intent(in) :: mesh_partner(nk)
 		logical,intent(out) :: ok
 
 		real(kind=8),allocatable,dimension(:,:) :: f
 		real(kind=8) :: twopi,d
 		real,dimension(3) :: b1,b2,b3
-		integer :: i,j,m
+		integer :: i,j,m,first,last
 		logical :: hit
 
 		twopi = 8.0d0*atan(1.0d0)
@@ -124,7 +125,23 @@ contains
 		do i=1,nk
 			if (kbar(i) /= 0) cycle
 			hit = .false.
-			do j=i,nk
+			! C5 already has a permutation. Verify it against the actual k
+			! points in linear time instead of searching for each partner.
+			first=i
+			last=nk
+			if (present(mesh_partner)) then
+				first=mesh_partner(i)
+				last=first
+				if (first<i.or.first>nk) then
+					ok=.false.
+					return
+				end if
+				if (mesh_partner(first)/=i) then
+					ok=.false.
+					return
+				end if
+			end if
+			do j=first,last
 				if (kbar(j) /= 0) cycle
 				hit = .true.
 				do m=1,3
@@ -396,7 +413,7 @@ contains
 		real,intent(out) :: dev1,dev2
 		logical,optional,intent(in) :: spinor
 
-		integer :: i,j,w2
+		integer :: i,j
 		real,parameter :: tol = 1.0e-4
 		real :: d,devh,devs
 
@@ -418,6 +435,30 @@ contains
 		mode = 0
 		if (mod(nbasis,2) /= 0) return
 		if (trim(systype) /= 'SOC' .and. trim(systype) /= 'NC') return
+		call rb_spin_map(dft,nbasis,pmap,psgn)
+		devh = 0.0
+		devs = 0.0
+		!$omp parallel do default(shared) private(i,j,d) reduction(max:devh,devs)
+		do j=1,nbasis
+			do i=1,nbasis
+				d = psgn(i)*psgn(j)
+				devh = max(devh,maxval(abs(hop(:,i,j)-d*hop(:,pmap(i),pmap(j)))), &
+					maxval(abs(ihop(:,i,j)+d*ihop(:,pmap(i),pmap(j)))))
+				if (dft == 'S') devs = max(devs,maxval(abs(ovp(:,i,j)-d*ovp(:,pmap(i),pmap(j)))))
+			end do
+		end do
+		!$omp end parallel do
+		dev2 = max(devh,devs)
+		if (dev2 <= tol) mode = 2
+
+	end subroutine rb_tr_rep
+
+	subroutine rb_spin_map(dft,nbasis,pmap,psgn)
+		character,intent(in) :: dft
+		integer,intent(in) :: nbasis
+		integer,intent(out) :: pmap(nbasis)
+		real,intent(out) :: psgn(nbasis)
+		integer :: i,w2
 		w2 = nbasis/2
 		do i=1,nbasis
 			if (dft == 'W') then
@@ -438,22 +479,7 @@ contains
 				end if
 			end if
 		end do
-		devh = 0.0
-		devs = 0.0
-		!$omp parallel do default(shared) private(i,j,d) reduction(max:devh,devs)
-		do j=1,nbasis
-			do i=1,nbasis
-				d = psgn(i)*psgn(j)
-				devh = max(devh,maxval(abs(hop(:,i,j)-d*hop(:,pmap(i),pmap(j)))), &
-					maxval(abs(ihop(:,i,j)+d*ihop(:,pmap(i),pmap(j)))))
-				if (dft == 'S') devs = max(devs,maxval(abs(ovp(:,i,j)-d*ovp(:,pmap(i),pmap(j)))))
-			end do
-		end do
-		!$omp end parallel do
-		dev2 = max(devh,devs)
-		if (dev2 <= tol) mode = 2
-
-	end subroutine rb_tr_rep
+	end subroutine rb_spin_map
 
 
 	function rb_element(kind1,kind2,h1,h2)
@@ -615,14 +641,11 @@ end subroutine rb_selfconj_vectors
 
 subroutine rb_kramers_gauge(dft,nbasis,nvec,rvec,ovp,kx,ky,kz,pmap,psgn,nb,w,vec,deve,devo)
 
-	! Kramers gauge of the bands of a self-conjugate k point (k = -k + G) of a spin-orbit model (T^2 = -1): the bands of
-	! the window come in doublets (2j-1, 2j), j = 1, ..., nb/2 (the window starts at an odd band index and has an even
-	! number of bands: the caller checks it), equal in energy.  The first vector of each doublet is kept (any
-	! eigenvector of the doublet is one), and the second is its time-reversed partner, vec(:,2j) = U conjg(vec(:,2j-1)),
-	! so that T psi_{2j-1} = psi_{2j} and T psi_{2j} = -psi_{2j-1}.
-	! deve: the largest energy difference inside a doublet (eV); devo: the largest deviation of the overlap matrix of the
-	! window vectors, vec^+ S(k) vec, from the unit matrix (it fails for an accidental degeneracy of two doublets, where the
-	! partner of a vector is not orthogonal to the other doublet).
+	! At a TRIM each complete multiplet has an orthonormal basis of pairs
+	! u, T u. In a fourfold (or larger) level the input columns can mix
+	! different doublets. Select each new u in the S-orthogonal complement
+	! of the pairs already taken, without mixing distinct energy levels.
+	! deve and devo test the doublet splitting and V^+ S V respectively.
 
 	implicit none
 
@@ -637,37 +660,80 @@ subroutine rb_kramers_gauge(dft,nbasis,nvec,rvec,ovp,kx,ky,kz,pmap,psgn,nb,w,vec
 	complex,dimension(nbasis,nb),intent(inout) :: vec
 	real,intent(out) :: deve,devo
 
-	complex,allocatable,dimension(:,:) :: stb,sv,g
-	integer :: i,j
+	complex,allocatable :: stb(:,:),sv(:,:),g(:,:),x(:,:),sx(:,:),coeff(:)
+	integer :: i,j,lo,hi,k,p
+	real :: norm2x,best
+	real,parameter :: deg=1.e-4
 
-	deve = 0.0
-	do j=1,nb-1,2
-		deve = max(deve,abs(w(j)-w(j+1)))
-		do i=1,nbasis
-			vec(i,j+1) = psgn(i)*conjg(vec(pmap(i),j))
-		end do
-	end do
-
+	deve=0
+	devo=0
+	if (mod(nb,2)/=0) then
+		devo=huge(devo)
+		return
+	end if
 	allocate(sv(nbasis,nb),g(nb,nb))
-	if (dft .eq. "S") then
+	if (dft=='S') then
 		allocate(stb(nbasis,nbasis))
 		call overlap(nbasis,nvec,rvec,ovp,kx,ky,kz,stb)
-		sv = matmul(stb,vec)
-		deallocate(stb)
-	else
-		sv = vec
 	end if
-	g = matmul(conjg(transpose(vec)),sv)
-	devo = 0.0
-	do j=1,nb
-		do i=1,nb
-			if (i == j) then
-				devo = max(devo,abs(g(i,j)-cmplx(1.0,0.0)))
-			else
-				devo = max(devo,abs(g(i,j)))
-			end if
+	! Orthogonalize against earlier pairs even for separate levels.
+	! S-orthogonality of T u to the other numerical eigenvectors holds
+	! only up to eigensolver error, amplified for close doublets.
+	allocate(x(nbasis,nb),sx(nbasis,nb),coeff(nb))
+	x=vec
+	if (dft=='S') then
+		sx=matmul(stb,x)
+	else
+		sx=x
+	end if
+	lo=1
+	do while (lo<=nb)
+		hi=lo+1
+		do while (hi<nb)
+			if (abs(w(hi+1)-w(lo))>deg) exit
+			hi=hi+2
 		end do
+		do j=lo,hi,2
+			deve=max(deve,abs(w(j)-w(j+1)))
+			best=0
+			p=lo
+			! Keep the first vector of an isolated doublet. Swapping it
+			! with its partner changes the band labels in exc_wf files.
+			! Pivot only among the remaining degenerate directions.
+			do k=lo,merge(lo,hi,j==lo)
+				norm2x=real(dot_product(x(:,k),sx(:,k)))
+				if (norm2x>best) then
+					best=norm2x
+					p=k
+				end if
+			end do
+			if (best<1.e-6) then
+				devo=huge(devo)
+				return
+			end if
+			vec(:,j)=x(:,p)/sqrt(best)
+			vec(:,j+1)=psgn*conjg(vec(pmap,j))
+			sv(:,j)=sx(:,p)/sqrt(best)
+			sv(:,j+1)=psgn*conjg(sv(pmap,j))
+			do i=j,j+1
+				coeff(lo:)=matmul(conjg(vec(:,i)),sx(:,lo:))
+				do k=lo,nb
+					x(:,k)=x(:,k)-vec(:,i)*coeff(k)
+					sx(:,k)=sx(:,k)-sv(:,i)*coeff(k)
+				end do
+			end do
+		end do
+		lo=hi+1
 	end do
-	deallocate(sv,g)
+	if (dft=='S') then
+		sv=matmul(stb,vec)
+	else
+		sv=vec
+	end if
+	g=matmul(conjg(transpose(vec)),sv)
+	do j=1,nb
+		g(j,j)=g(j,j)-1
+	end do
+	devo=maxval(abs(g))
 
 end subroutine rb_kramers_gauge

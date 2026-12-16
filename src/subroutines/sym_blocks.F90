@@ -5,6 +5,7 @@ module sym_blocks
 	use hamiltonian_input_variables, only: w90basis,nvec,rvec,rlat,ovp
 	use sym_model, only: sym_state,sym_centres,sym_fail,sym_note
 	use sym_ipa, only: bands
+	use sym_time, only: tr_real_basis,tr_complex_pair
 	use bse_formfactor, only: ff_data
 	use bse_fastkernel, only: fk_setup,fk_active,fk_free
 	use bse_q_optics, only: rmn_data
@@ -25,9 +26,13 @@ module sym_blocks
 	end type
 	type pg_star
 		integer,allocatable :: k(:) ! the seed is first
+		logical :: paired=.false. ! two spatial stars related by time reversal
 		type(local_basis),allocatable :: basis(:)
 	end type
 	type pg_block
+		integer :: owner,peer
+		logical :: real_form
+		real,allocatable :: hr(:,:)
 		complex,allocatable :: h(:,:)
 		real,allocatable :: energy(:)
 		integer :: nev=0
@@ -83,23 +88,38 @@ contains
 		end if
 	end subroutine
 
-	subroutine pg_basis(s,b,seed_d,m,stars)
+	subroutine pg_basis(s,b,seed_d,tr_d,m,stars)
 		type(sym_state),intent(in) :: s
 		type(bands),intent(in) :: b
-		complex(8),intent(in) :: seed_d(:,:,:,:)
+		complex(8),intent(in) :: seed_d(:,:,:,:),tr_d(:,:,:)
 		integer,intent(in) :: m(:)
 		type(pg_star),allocatable,intent(out) :: stars(:)
-		integer :: a,g,r,n,j,d,seed,k,offset(size(m)),coset(s%n),nt
+		integer :: a,g,r,n,j,d,seed,k,ia,offset(size(m)),coset(s%n),nt
 		complex(8),allocatable :: op(:,:,:)
-		real(8) :: err
+		real(8) :: err,terr
+		integer,allocatable :: seeds(:),index_of(:)
 		character(160) :: msg
+		character(3) :: mode
 
+		mode=merge('ALL','PG ',s%tr)
 		nt=b%nt
-		allocate(stars(size(s%seeds)),op(nt,nt,s%n))
+		if (s%tr) then
+			seeds=s%grey
+		else
+			seeds=s%seeds
+		end if
+		! Keep sewing for every spatial seed until C7T has decided whether
+		! the kernel admits the additional antiunitary symmetry.
+		allocate(stars(size(seeds)),op(nt,nt,s%n),index_of(b%nk))
+		index_of=0
+		index_of(s%seeds)=[(a,a=1,size(s%seeds))]
+		terr=0
 		offset=0
 		err=0
 		do a=1,size(stars)
-			seed=s%seeds(a)
+			seed=seeds(a)
+			ia=index_of(seed)
+			if (ia==0) call sym_fail('C5: invalid spatial representative')
 			n=s%n/s%little(seed)
 			associate(star=>stars(a))
 			allocate(star%k(n),star%basis(size(m)))
@@ -107,7 +127,7 @@ contains
 			r=1
 			coset(1)=1
 			do g=1,s%n
-				call transition(seed_d(:,:,g,a),op(:,:,g))
+				call transition(seed_d(:,:,g,ia),op(:,:,g))
 				k=s%km(seed,g)
 				if (any(star%k(:r)==k)) cycle
 				r=r+1
@@ -118,23 +138,79 @@ contains
 			if (r/=n) call sym_fail('PG: incomplete orbit')
 			do j=1,size(m)
 				d=s%ir%dim(j)
+				call star_basis(s,seed,coset(:n),op,j,d,star%basis(j),err)
+			end do
+			if (s%tr) call time_basis(s,star,tr_d,nt,terr)
+			do j=1,size(m)
 				associate(v=>star%basis(j))
-				call star_basis(s,seed,coset(:n),op,j,d,v,err)
 				v%first=offset(j)+1
 				offset(j)=offset(j)+size(v%e,2)
 				v%last=offset(j)
 				end associate
 			end do
-			if (sum([(size(star%basis(j)%e,2)*s%ir%dim(j),j=1,size(m))])/=nt*n) &
+			if (sum([(size(star%basis(j)%e,2)*s%ir%dim(j),j=1,size(m))])/=nt*size(star%k)) &
 				call sym_fail('PG: incomplete star basis')
 			end associate
 		end do
-		write(msg,'(a,i0)') 'PG sparse partner entries ',sum([(int(size(stars(a)%k),8)**2,a=1,size(stars))])*nt*nt
+		if (s%tr) then
+			write(msg,'(a,i0,a,i0,a,es12.4)') 'ALL grey stars ',size(stars),' paired ',count(stars%paired), &
+				' maximum T basis error ',terr
+			call sym_note(msg)
+			if (.not.ieee_is_finite(terr).or.terr>1.d-3) call sym_fail('ALL: inconsistent time-reversal sewing')
+		end if
+		write(msg,'(a,i0)') trim(mode)//' sparse partner entries ',sum([(int(size(stars(a)%k),8)**2,a=1,size(stars))])*nt*nt
 		call sym_note(msg)
 		if (any(offset/=m)) call sym_fail('PG: star multiplicities disagree with C10')
-		write(msg,'(a,es12.4)') 'PG maximum partner orthonormality error ',err
+		write(msg,'(a,es12.4)') trim(mode)//' maximum partner orthonormality error ',err
 		call sym_note(msg)
 		if (.not.ieee_is_finite(err).or.err>1.d-3) call sym_fail('PG: non-orthogonal partners')
+	end subroutine
+
+	subroutine time_basis(s,star,tr_d,nt,err)
+		type(sym_state),intent(in) :: s
+		type(pg_star),intent(inout) :: star
+		complex(8),intent(in) :: tr_d(:,:,:)
+		integer,intent(in) :: nt
+		real(8),intent(inout) :: err
+		integer :: m,r,k,l,j,p,i,nb
+		integer,allocatable :: map(:)
+		complex(8),allocatable :: theta(:,:,:),sq(:,:)
+		m=size(star%k)
+		nb=size(tr_d,1)
+		allocate(map(m),theta(nt,nt,m),sq(nb,nb))
+		star%paired=.not.any(star%k==s%partner(star%k(1)))
+		do r=1,m
+			k=star%k(r)
+			l=s%partner(k)
+			if (star%paired) then
+				map(r)=r
+			else
+				map(r)=findloc(star%k,l,dim=1)
+				if (map(r)==0) call sym_fail('ALL: incomplete time-reversal orbit')
+			end if
+			! The spinor minus sign occurs twice on a transition. Form
+			! D_c (x) D_v* even at fourfold sticking points and at TRIM.
+			sq=matmul(tr_d(:,:,l),conjg(tr_d(:,:,k)))
+			do i=1,nb
+				sq(i,i)=sq(i,i)-merge(-1,1,s%basis%soc)
+			end do
+			err=max(err,maxval(abs(sq)))
+			call transition(tr_d(:,:,k),theta(:,:,r))
+		end do
+		do j=1,s%ir%nirr
+			select case (s%ir%fs(j))
+			case (1)
+				if (.not.s%ir%isreal(j)) call sym_fail('ALL: missing real orthogonal irrep')
+				call tr_real_basis(star%basis(j)%e,theta,map,star%paired,err)
+			case (0)
+				p=s%ir%conj(j)
+				if (j>p) cycle
+				call tr_complex_pair(star%basis(j)%e,star%basis(p)%e,theta,map,star%paired)
+			case default
+				call sym_fail('ALL: unsupported Frobenius-Schur indicator')
+			end select
+		end do
+		if (star%paired) star%k=[star%k,s%partner(star%k)]
 	end subroutine
 
 	subroutine star_basis(s,seed,coset,op,j,d,v,err)
@@ -222,28 +298,52 @@ contains
 		type(pg_block),allocatable,intent(out) :: blocks(:)
 		logical :: needr(b%nk),needc(b%nk)
 		integer :: i,a,c,nimg,ns
-		integer(8) :: pairs,nelem
+		integer(8) :: pairs,nelem,nreal,ncomplex
 		real(8) :: t1,t2,dev
 		character(240) :: msg
+		character(3) :: mode
+		mode=merge('ALL','PG ',s%tr)
 		ns=size(stars)
-		nelem=sum(int(m,8)**2)
-		write(msg,'(a,i0,a,i0,a,f12.3)') 'PG sum(n_Gamma^2) ',nelem,' largest block ',maxval(m), &
-			' complex matrices MiB ',nelem*8.d0/2**20
+		allocate(blocks(size(m)))
+		nreal=0
+		ncomplex=0
+		do i=1,size(m)
+			associate(z=>blocks(i))
+			z%real_form=s%tr.and.s%ir%fs(i)==1
+			z%peer=i
+			if (s%tr.and.s%ir%fs(i)==0) z%peer=s%ir%conj(i)
+			z%owner=min(i,z%peer)
+			if (z%owner/=i) cycle
+			if (z%real_form) then
+				nreal=nreal+int(m(i),8)**2
+				allocate(z%hr(m(i),m(i)))
+			else
+				ncomplex=ncomplex+int(m(i),8)**2
+				allocate(z%h(m(i),m(i)))
+			end if
+			end associate
+		end do
+		nelem=nreal+ncomplex
+		if (s%tr) then
+			write(msg,'(3(a,i0),a,f12.3)') 'ALL sum(n_Gamma^2) ',nelem,' real ',nreal,' complex ',ncomplex, &
+				' matrices MiB ',(4.d0*nreal+8.d0*ncomplex)/2**20
+		else
+			write(msg,'(a,i0,a,i0,a,f12.3)') 'PG sum(n_Gamma^2) ',nelem,' largest block ',maxval(m), &
+				' complex matrices MiB ',nelem*8.d0/2**20
+		end if
 		call sym_note(msg)
 		if (.not.bseff) then
 			needr=.false.
-			needr(s%seeds)=.true.
+			do i=1,ns
+				needr(stars(i)%k(1))=.true.
+			end do
 			needc=.true.
 			call fk_setup(w90basis,nvec,b%nb,b%nk,rvec,ovp,view%k,rlat,b%v,sym_centres, &
 				max(1,bse_qfold),needr,needc,.false.,nimg,t1,t2)
 			fk_active=.true.
-			write(msg,'(a,i0,a,i0,a,i0)') 'PG fast seed rows ',ns,' columns ',b%nk,' images ',nimg
+			write(msg,'(a,i0,a,i0,a,i0)') trim(mode)//' fast seed rows ',ns,' columns ',b%nk,' images ',nimg
 			call sym_note(msg)
 		end if
-		allocate(blocks(size(m)))
-		do i=1,size(m)
-			allocate(blocks(i)%h(m(i),m(i)))
-		end do
 		! Each star pair owns disjoint submatrices in every irrep. Hermiticity
 		! gives the transposed pair, so build just the upper triangle of pairs.
 		! Keep all band pairs at one (seed k, column k) on the same thread.
@@ -259,11 +359,11 @@ contains
 		end do
 		!$omp end parallel do
 		if (fk_active) call fk_free()
-		write(msg,'(a,i0,a,i0,a,es12.4)') 'PG seed k pairs ',pairs,' of ',int(ns,8)*b%nk, &
-			' diagonal Hermiticity error ',dev
+		write(msg,'(a,i0,a,i0,a,es12.4)') trim(mode)//' seed k pairs ',pairs,' of ',int(ns,8)*b%nk, &
+			' projection error ',dev
 		call sym_note(msg)
 		if (dev>=huge(dev)) call sym_fail('PG: nonfinite BSE element')
-		if (dev>1.d-4) call sym_fail('PG: non-Hermitian diagonal star block')
+		if (dev>1.d-4) call sym_fail(trim(mode)//': failed Hermiticity or reality of a projected block')
 	end subroutine
 
 	subroutine project_pair(view,b,rmn,ff,left,right,diagonal,blocks,dev)
@@ -275,8 +375,8 @@ contains
 		logical,intent(in) :: diagonal
 		type(pg_block),intent(inout) :: blocks(:)
 		real(8),intent(inout) :: dev
-		complex(8),allocatable :: h(:,:,:),he(:,:),z(:,:)
-		integer :: r,j,i,d,na,nb
+		complex(8),allocatable :: h(:,:,:),z(:,:),zp(:,:)
+		integer :: r,j,p,d,na,nb
 		logical :: ok
 		allocate(h(b%nt,b%nt,size(right%k)))
 		do r=1,size(right%k)
@@ -290,28 +390,58 @@ contains
 		! Average <E_i|H|E_i> over partners. The trace is the same at each
 		! point of the left star, hence its size times the seed contribution.
 		do j=1,size(blocks)
+			if (blocks(j)%owner/=j) cycle
 			associate(u=>left%basis(j),v=>right%basis(j))
 			na=size(u%e,2)
 			nb=size(v%e,2)
 			if (na==0.or.nb==0) cycle
 			d=size(u%e,3)
-			allocate(he(b%nt,nb),z(na,nb))
-			z=0
-			do i=1,d
-				he=0
-				do r=1,size(right%k)
-					he=he+matmul(h(:,:,r),v%e(:,:,i,r))
-				end do
-				z=z+matmul(conjg(transpose(u%e(:,:,i,1))),he)
-			end do
+			allocate(z(na,nb))
+			call seed_trace(u,v,h,z)
+			p=blocks(j)%peer
+			if (left%paired.and.p/=j) then
+				! The row of the partner star equals the conjugate of the
+				! same seed row projected on the conjugate representation.
+				allocate(zp(na,nb))
+				call seed_trace(left%basis(p),right%basis(p),h,zp)
+				z=0.5d0*(z+conjg(zp))
+				deallocate(zp)
+			end if
 			z=z*(dble(size(left%k))/d)
+			if (blocks(j)%real_form) then
+				! For a paired star the two row contributions are z and
+				! conj(z). A self-conjugate star must already be real.
+				if (.not.left%paired) dev=max(dev,maxval(abs(aimag(z))/(1.d0+abs(z))))
+				z=real(z,8)
+			end if
 			if (diagonal) then
 				dev=max(dev,maxval(abs(z-conjg(transpose(z)))/(1.d0+abs(z))))
 				z=0.5d0*(z+conjg(transpose(z)))
 			end if
-			blocks(j)%h(u%first:u%last,v%first:v%last)=cmplx(z)
-			deallocate(he,z)
+			if (blocks(j)%real_form) then
+				blocks(j)%hr(u%first:u%last,v%first:v%last)=real(z,kind=kind(1.))
+			else
+				blocks(j)%h(u%first:u%last,v%first:v%last)=cmplx(z)
+			end if
+			deallocate(z)
 			end associate
+		end do
+	end subroutine
+
+	subroutine seed_trace(u,v,h,z)
+		type(local_basis),intent(in) :: u,v
+		complex(8),intent(in) :: h(:,:,:)
+		complex(8),intent(out) :: z(:,:)
+		complex(8),allocatable :: he(:,:)
+		integer :: i,r
+		allocate(he(size(h,1),size(z,2)))
+		z=0
+		do i=1,size(u%e,3)
+			he=0
+			do r=1,size(h,3)
+				he=he+matmul(h(:,:,r),v%e(:,:,i,r))
+			end do
+			z=z+matmul(conjg(transpose(u%e(:,:,i,1))),he)
 		end do
 	end subroutine
 end module sym_blocks

@@ -3,7 +3,7 @@ module sym_pg
 	use sym_model, only: sym_state,sym_fail,sym_note
 	use sym_ipa, only: bands
 	use sym_blocks, only: kernel_view,pg_star,pg_block,pg_basis,pg_build
-	use sym_lapack, only: pg_eigensystem
+	use sym_lapack, only: pg_eigensystem,real_eigensystem
 	use bse_formfactor, only: ff_data
 	use bse_q_optics, only: rmn_data
 	use bse_tables, only: open_bse_tables,write_ipa_tables,write_bse_row
@@ -16,29 +16,33 @@ module sym_pg
 		complex(8),allocatable :: dip(:,:,:) ! copy, Cartesian direction, partner
 	end type
 contains
-	subroutine pg_solve(s,b,view,rmn,ff,seed_d,dip,m,take)
+	subroutine pg_solve(s,b,view,rmn,ff,seed_d,tr_d,dip,m,take)
 		type(sym_state),intent(in) :: s
 		type(bands),intent(in) :: b
 		type(kernel_view),intent(in) :: view
 		type(rmn_data),intent(in) :: rmn
 		type(ff_data),intent(in) :: ff
-		complex(8),allocatable,intent(inout) :: seed_d(:,:,:,:)
+		complex(8),allocatable,intent(inout) :: seed_d(:,:,:,:),tr_d(:,:,:)
 		complex(8),intent(in) :: dip(:,:,:)
 		integer,intent(in) :: m(:)
 		logical,intent(in) :: take(:)
 		type(pg_star),allocatable :: stars(:)
 		type(pg_block),allocatable :: blocks(:)
 		type(projected),allocatable :: optical(:)
-		integer :: nstates,j,d,nev
+		integer :: nstates,j,d,nev,p
+		logical :: vectors
+		character(3) :: mode
+		character(6) :: driver
 		real(8) :: t0,t1,t2,t3
 		character(240) :: msg
 
+		mode=merge('ALL','PG ',s%tr)
 		nstates=b%nk*b%nt
 		if (bse_nstates>0) nstates=min(bse_nstates,nstates)
-		if (bsewf.and.excwff>nstates) call sym_fail('PG: EXC_WF_F exceeds the merged BSE_NSTATES count')
+		if (bsewf.and.excwff>nstates) call sym_fail(trim(mode)//': EXC_WF_F exceeds the merged BSE_NSTATES count')
 		t0=omp_get_wtime()
-		call pg_basis(s,b,seed_d,m,stars)
-		deallocate(seed_d)
+		call pg_basis(s,b,seed_d,tr_d,m,stars)
+		deallocate(seed_d,tr_d)
 		t1=omp_get_wtime()
 		call pg_build(s,b,view,rmn,ff,stars,m,blocks)
 		t2=omp_get_wtime()
@@ -48,14 +52,30 @@ contains
 			d=s%ir%dim(j)
 			nev=min(m(j),1+(nstates-1)/d)
 			blocks(j)%nev=nev
-			write(msg,'(4a,2(a,i0),a,l1)') 'PG ',trim(s%ir%label(j)),' ',trim(bsealgo), &
-				' size ',m(j),' retained ',nev,' vectors ',take(j)
-			call sym_note(msg)
-			call pg_eigensystem(bsealgo,blocks(j)%h,nev,take(j),blocks(j)%energy)
+			p=blocks(j)%peer
+			if (blocks(j)%owner/=j) then
+				! The conjugate block has the same spectrum and conjugate
+				! eigenvectors in the paired bases. Store only its energies.
+				blocks(j)%energy=blocks(p)%energy(:nev)
+				msg='ALL '//trim(s%ir%label(j))//' conjugate of '//trim(s%ir%label(p))
+				call sym_note(msg)
+			else
+				vectors=take(j).or.take(p)
+				driver=bsealgo
+				if (blocks(j)%real_form) driver='ssy'//bsealgo(4:)
+				write(msg,'(5a,2(a,i0),a,l1)') trim(mode),' ',trim(s%ir%label(j)),' ',trim(driver), &
+					' size ',m(j),' retained ',nev,' vectors ',vectors
+				call sym_note(msg)
+				if (blocks(j)%real_form) then
+					call real_eigensystem(bsealgo,blocks(j)%hr,nev,vectors,blocks(j)%energy)
+				else
+					call pg_eigensystem(bsealgo,blocks(j)%h,nev,vectors,blocks(j)%energy)
+				end if
+			end if
 			if (take(j)) call project_dipoles(stars,j,m(j),d,dip,optical(j))
 		end do
 		t3=omp_get_wtime()
-		write(msg,'(a,3f12.4)') 'PG wall seconds (basis, build, solve and dipoles) ',t1-t0,t2-t1,t3-t2
+		write(msg,'(a,3f12.4)') trim(mode)//' wall seconds (basis, build, solve and dipoles) ',t1-t0,t2-t1,t3-t2
 		call sym_note(msg)
 		call write_levels(s,b,stars,blocks,optical,dip,nstates)
 	end subroutine
@@ -142,8 +162,10 @@ contains
 		integer :: next(size(blocks)),j,i,l,d,state,p,u,nlevel,first
 		integer,allocatable :: ir(:),idx(:),stt(:,:)
 		real :: energy,act(8),f(3)
-		complex,allocatable :: psi(:,:)
+		complex,allocatable :: psi(:,:),x(:)
 		character(240) :: msg
+		character(3) :: mode
+		mode=merge('ALL','PG ',s%tr)
 		! Merge the already ordered spectra. Ties keep the canonical irrep order.
 		! Check the requested wavefunctions before opening any result files.
 		allocate(ir(nstates),idx(nstates))
@@ -159,14 +181,15 @@ contains
 				j=i
 				energy=blocks(i)%energy(next(i))
 			end do
-			if (j==0) call sym_fail('PG: incomplete merged spectrum')
+			if (j==0) call sym_fail(trim(mode)//': incomplete merged spectrum')
 			nlevel=nlevel+1
 			ir(nlevel)=j
 			idx(nlevel)=next(j)
 			next(j)=next(j)+1
 			d=s%ir%dim(j)
 			if (bsewf.and.state<=excwff.and.state+d-1>=excwf0.and..not.allocated(optical(j)%dip)) &
-				call sym_fail('PG: BSE_WF needs the excluded irrep '//trim(s%ir%label(j))//'. Include it in BSE_SYM_IRREPS.')
+				call sym_fail(trim(mode)//': BSE_WF needs the excluded irrep '//trim(s%ir%label(j))// &
+					'. Include it in BSE_SYM_IRREPS.')
 			state=state+d
 		end do
 		stt=transpose(b%st)
@@ -182,16 +205,26 @@ contains
 			d=s%ir%dim(j)
 			energy=blocks(j)%energy(p)
 			first=state
+			! Convert only one retained column, shared by all partners.
+			if (allocated(optical(j)%dip)) then
+				if (blocks(j)%real_form) then
+					x=cmplx(blocks(j)%hr(:,p))
+				else if (blocks(j)%owner/=j) then
+					x=conjg(blocks(blocks(j)%owner)%h(:,p))
+				else
+					x=blocks(j)%h(:,p)
+				end if
+			end if
 			f=0
 			do i=1,d
 				act=0
-				if (allocated(optical(j)%dip)) call strengths(blocks(j)%h(:,p),optical(j)%dip(:,:,i),act)
+				if (allocated(optical(j)%dip)) call strengths(x,optical(j)%dip(:,:,i),act)
 				! Report the complete multiplet even if the last one straddles the cut.
 				f=f+act(:3)
 				if (state>nstates) cycle
 				call write_bse_row(energy,act,cpol)
 				if (allocated(psi).and.state>=excwf0.and.state<=excwff) then
-					call expand_partner(stars,j,i,blocks(j)%h(:,p),psi)
+					call expand_partner(stars,j,i,x,psi)
 					call excwf(outputfolder,b%nk,b%k,nc,nv,b%occ,stt,energy,state,psi)
 				end if
 				state=state+1
@@ -209,7 +242,7 @@ contains
 		end if
 		write(msg,'(a,es16.8)') 'exciton ground state ',blocks(ir(1))%energy(1)
 		call sym_note(msg)
-		write(msg,'(a,i0,a,i0,a,es16.8)') 'PG merged ',nstates,' states from ',nlevel,' levels up to (eV) ',energy
+		write(msg,'(a,i0,a,i0,a,es16.8)') trim(mode)//' merged ',nstates,' states from ',nlevel,' levels up to (eV) ',energy
 		call sym_note(msg)
 		if (nstates<b%nk*b%nt) then
 			call sym_note('BSE_NSTATES: the spectrum is complete only below that energy')

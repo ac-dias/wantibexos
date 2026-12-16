@@ -891,7 +891,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		if (rb_mode == 2 .and. rb_devo > 1.0e-3) then
 			if (Node == 0) write(*,*) 'BSE_REAL: overlap of the Kramers-paired vectors at a self-conjugate k point deviates by',rb_devo
 			call rb_refuse('BSE_REAL= T with spin-orbit coupling: the Kramers partners are not orthogonal to the other bands of the &
-				&window at a self-conjugate k point (an accidental degeneracy of two doublets)')
+				&window at a self-conjugate k point')
 		end if
 		if (rb_tgdev > 1.0e-3 .or. rb_devmax > 1.0e-3 .or. rb_nmis > 0) then
 			if (Node == 0) write(*,*) 'BSE_REAL: bands of k and -k differ by',rb_tgdev,'eV (real solver:',rb_devmax,'eV, Fermi-level band mismatches:',rb_nmis,')'

@@ -322,8 +322,9 @@ contains
 		end if
 		call prediction(s,chi,nt*nk,m,take)
 		if (solve) then
-			deallocate(d,left,right,h,hg,pairs,uc,test)
-			call pg_solve(s,b,view,rmn,ff,seed_d,dip,m,take)
+			! With T, the last operation checked (ig=0) leaves D_Theta(k) in d.
+			deallocate(left,right,h,hg,pairs,uc,test)
+			call pg_solve(s,b,view,rmn,ff,seed_d,d,dip,m,take)
 		end if
 		if (.not.standalone.and.bseff) call ff_destroy(ff)
 	end subroutine

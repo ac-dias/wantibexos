@@ -121,12 +121,11 @@ contains
 		if (meshtype=='MKH') call validate_mesh()
 		if (bse_sym_average.and.(bse_sym=='PG'.or.bse_sym=='ALL')) call sym_fail('use BSE_SYM_AVERAGE with NONE or TR')
 		if (.not.standalone.and..not.bse_sym_average.and.bse_sym_check=='F') then
-			if (bse_sym=='ALL') call sym_fail('ALL block solves are pending. Use PG or set BSE_SYM_CHECK=T or FULL.')
-			if (.not.bse) call sym_fail('PG requires BSE=T')
+			if (.not.bse) call sym_fail(trim(bse_sym)//' requires BSE=T')
 			select case (bsealgo)
 			case ('cheev','cheevd','cheevr','cheevx')
 			case default
-				call sym_fail('PG requires BSE_ALGO= cheev, cheevd, cheevr or cheevx')
+				call sym_fail(trim(bse_sym)//' requires BSE_ALGO= cheev, cheevd, cheevr or cheevx')
 			end select
 			if (bsewf.and.(excwf0<1.or.excwff<excwf0)) call sym_fail('invalid EXC_WF_I or EXC_WF_F')
 		end if

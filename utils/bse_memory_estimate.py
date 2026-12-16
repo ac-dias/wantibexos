@@ -445,9 +445,10 @@ def print_symmetry_estimate(nk: int, nc: int, nv: int, model: HamiltonianInfo, p
     ng, images, nrep = None, None, None
     if mode == "full" and dim > 2048:
         raise ValueError("FULL accepts at most 2048 transitions")
-    pg = mode == "pg"
-    print("\nBSE complex PG solve" if pg else f"\nBSE symmetry diagnostics ({mode})")
-    blocks = [(1, dim)]  # upper bound before C10, attained for the identity subgroup
+    solve = mode in ("pg", "all")
+    tr = False  # Without a C10 result account for possible fallback to PG.
+    print(f"\nBSE {mode.upper()} block solve" if solve else f"\nBSE symmetry diagnostics ({mode})")
+    blocks = [(1, 1, dim)]  # dimension, Frobenius-Schur indicator, multiplicity
     seeds = partner_entries = None
     if report:
         text = report.read_text(encoding="utf-8")
@@ -459,45 +460,65 @@ def print_symmetry_estimate(nk: int, nc: int, nv: int, model: HamiltonianInfo, p
                 raise ValueError("incompatible IPA mesh in symmetry report")
         group = re.search(r"Usable group \S+ order (\d+)", text)
         vectors = re.search(r"C4 average change .* images (\d+)", text)
-        if pg:
-            mesh = re.search(r"C5 mesh \d+ irreducible k (\d+)", text)
-            if not mesh or not 1 <= int(mesh[1]) <= nk:
-                raise ValueError("missing spatial representatives in symmetry report")
-            seeds = nrep = int(mesh[1])
-            basis = re.search(r"PG sparse partner entries (\d+)", text)
+        if solve:
+            mesh = re.search(r"C5 mesh \d+ irreducible k (\d+) with T (\d+)", text)
+            if not mesh or not 1 <= int(mesh[1]) <= nk or int(mesh[2]) > int(mesh[1]):
+                raise ValueError("missing spatial or grey representatives in symmetry report")
+            # C8 keeps every spatial seed until the kernel passes C7T. In
+            # particular, C7T fallback retains the already reduced IPA count.
+            seeds = int(mesh[1])
+            tr = mode == "all" and bool(re.search(r"^C10 classes .* time reversal T", text, re.M))
+            if mode == "all" and not tr:
+                print("  Time reversal unconfirmed or failed. Using the complex PG estimate.")
+            if tr:
+                nrep = int(mesh[2])
+                if not nrep:
+                    raise ValueError("no grey representatives for ALL in symmetry report")
+            elif mode == "pg" or "C7T failed" not in text:
+                nrep = seeds
+            prefix = "ALL" if tr else "PG"
+            basis = re.search(rf"{prefix} sparse partner entries (\d+)", text)
             if basis:
                 partner_entries = int(basis[1])
         fast = re.search(r"C7 fast \S+ images (\d+)", text)
-        blocks = [(int(d), int(m)) for d, m in re.findall(
-            r"^C10\s+\S+\s+(\d+)\s+-?\d+\s+(\d+)\s+\d+\s+[TF]\s+[TF]", text, re.M)]
+        blocks = [(int(d), int(fs), int(m)) for d, fs, m in re.findall(
+            r"^C10\s+\S+\s+(\d+)\s+(-?\d+)\s+(\d+)\s+\d+\s+[TF]\s+[TF]", text, re.M)]
         if (not size or int(size[1]) != nk or not group or not vectors
-                or sum(d * m for d, m in blocks) != dim):
+                or sum(d * m for d, _, m in blocks) != dim):
             raise ValueError("incomplete or incompatible symmetry report")
         ng, nr = int(group[1]), int(vectors[1])
         if fast:
             images = int(fast[1])
-        if pg:
-            solve_fast = re.search(r"PG fast seed rows \d+ columns \d+ images (\d+)", text)
+        if solve:
+            solve_fast = re.search(rf"{prefix} fast seed rows \d+ columns \d+ images (\d+)", text)
             if solve_fast:
                 images = max(images or 0, int(solve_fast[1]))
             elif not sum(formfactors):
-                print("  Fast solve table needs the tied image counts of a PG run. The check table is separate.")
+                print(f"  Fast solve table needs the tied image counts of a {prefix} run. The check table is separate.")
         print(f"  Predicted complex PG block matrices from C10: "
-              f"{human_bytes(COMPLEX_BYTES * sum(m*m for _, m in blocks))}")
-        print(f"  Largest predicted block: {max(m for _, m in blocks)}")
-    if pg:
+              f"{human_bytes(COMPLEX_BYTES * sum(m*m for _, _, m in blocks))}")
+        if tr:
+            real = sum(m*m for _, fs, m in blocks if fs == 1)
+            complex_pairs = sum(m*m for _, fs, m in blocks if fs == 0) // 2
+            other = sum(m*m for _, fs, m in blocks if fs == -1)
+            storage = REAL_BYTES * real + COMPLEX_BYTES * (other + complex_pairs)
+            print(f"  Predicted ALL block matrices from C10: {human_bytes(storage)} "
+                  f"({real} real and {complex_pairs + other} complex entries)")
+        print(f"  Largest predicted block: {max(m for _, _, m in blocks)}")
+    if solve:
         if not report:
-            print(f"  PG block matrices on rank zero, upper bound: {human_bytes(COMPLEX_BYTES * dim**2)}")
+            print(f"  {mode.upper()} block matrices on rank zero, upper bound: {human_bytes(COMPLEX_BYTES * dim**2)}")
         # A single block is diagonalized at a time. Count Z only for a range solver.
         # LAPACK may return a larger optimal work array in its workspace query.
         largest_work = 0
-        for d, m in blocks:
+        for d, fs, m in blocks:
             if m < 2:
                 continue
-            work = serial_workspace_bytes(algorithm, m)
+            real_basis = tr and fs == 1
+            work = serial_workspace_bytes(algorithm, m, real_basis)
             if algorithm in ("cheevr", "cheevx"):
                 columns = min(m, ((nstates or dim) + d - 1) // d)
-                work -= COMPLEX_BYTES * m * (m - columns)
+                work -= (REAL_BYTES if real_basis else COMPLEX_BYTES) * m * (m - columns)
             if algorithm == "cheevx":
                 work += m * INTEGER_BYTES  # idx(2*m) also serves as IFAIL
             largest_work = max(largest_work, work)
@@ -508,7 +529,8 @@ def print_symmetry_estimate(nk: int, nc: int, nv: int, model: HamiltonianInfo, p
         if partner_entries:
             print(f"  Sparse partner columns on rank zero: {human_bytes(16 * partner_entries)}")
         else:
-            print(f"  Sparse partner columns, upper bound: {human_bytes(16 * nt**2 * nk * min(nk, ng or 48))}")
+            star = (ng or 48) * (2 if tr or mode == "all" and not report else 1)
+            print(f"  Sparse partner columns, upper bound: {human_bytes(16 * nt**2 * nk * min(nk, star))}")
     # Raw and projected matrices are complex doubles. The image count can grow under closure.
     fields = 5 if position else 2
     projection = 16 * fields * n**2 * (model.nvec + nr)
@@ -547,7 +569,7 @@ def main() -> int:
                         help="extra unmodelled stack/BLAS reserve per OpenMP thread")
     parser.add_argument("--safety-factor", type=float, default=1.25,
                         help="multiply the source estimate for planning (default: 1.25)")
-    parser.add_argument("--symmetry", choices=("check", "full", "pg"), help="estimate symmetry checks or a complex PG solve")
+    parser.add_argument("--symmetry", choices=("check", "full", "pg", "all"), help="estimate symmetry checks or a PG or ALL block solve")
     parser.add_argument("--symmetry-log", type=Path, help="read IPA and image counts and predicted block sizes from a symmetry report")
     args = parser.parse_args()
 
@@ -575,11 +597,9 @@ def main() -> int:
     thread_reserve = round(args.external_thread_mib * MIB)
     check = data.text("BSE_SYM_CHECK", "F").upper()
     symmetry = args.symmetry
-    if not symmetry and data.text("BSE_SYM", "NONE").upper() == "PG" and check in ("F", "FALSE", ".FALSE."):
-        if data.logical("BSE_REAL"):
-            print("error: PG with BSE_REAL selects ALL, which has no block solve yet", file=sys.stderr)
-            return 2
-        symmetry = "pg"
+    requested = data.text("BSE_SYM", "NONE").upper()
+    if not symmetry and requested in ("PG", "ALL") and check in ("F", "FALSE", ".FALSE."):
+        symmetry = "all" if requested == "ALL" or data.logical("BSE_REAL") else "pg"
     if not symmetry and (args.symmetry_log or check == "FULL" or data.logical("BSE_SYM_CHECK")):
         symmetry = "full" if check == "FULL" else "check"
     optical_selected = data.logical("BSE") or bool(symmetry)

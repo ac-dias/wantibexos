@@ -4,6 +4,7 @@ program test_sym_ipa
 	! overlap metric, and all three optical vertices in the same band gauge.
 	use input_variables
 	use hamiltonian_input_variables
+	use bse_realbasis, only: rb_spin_map
 	use sym_model, only: sym_state,sym_validate,sym_prepare,sym_share,sym_fail
 	use sym_ipa, only: bands,irreducible_ipa,optical
 	use bse_formfactor, only: ff_data
@@ -36,6 +37,7 @@ program test_sym_ipa
 #ifdef MPI
 	call bcast_input_read()
 #endif
+	call check_fourfold()
 	call sym_validate(.false.)
 	call omp_set_num_threads(nthreads)
 	if (node==0) then
@@ -107,4 +109,27 @@ program test_sym_ipa
 #ifdef MPI
 	call MPI_Finalize(ierr)
 #endif
+contains
+	subroutine check_fourfold()
+		! The first and third input eigenvectors are a Kramers pair.
+		! Keeping both as generators would lose the second doublet.
+		integer :: j,perm(4)
+		real :: signs(4),e(4),r(1,3),s(1,4,4),de,ds
+		complex :: u(4,4)
+		call rb_spin_map('S',4,perm,signs)
+		e=0
+		r=0
+		s=0
+		u=0
+		do j=1,4
+			s(1,j,j)=merge(2.,1.,mod(j,2)==1)
+			u(j,j)=(0.,1.)/sqrt(s(1,j,j))
+		end do
+		call rb_kramers_gauge('S',4,1,r,s,0.,0.,0.,perm,signs,4,e,u,de,ds)
+		if (max(de,ds)>1.e-6) call sym_fail('nonorthogonal Kramers pairs')
+		do j=1,4,2
+			if (maxval(abs(signs*conjg(u(perm,j))-u(:,j+1)))>1.e-6.or. &
+				maxval(abs(signs*conjg(u(perm,j+1))+u(:,j)))>1.e-6) call sym_fail('wrong spinor time reversal')
+		end do
+	end subroutine
 end program
