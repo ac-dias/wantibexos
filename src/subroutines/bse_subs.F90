@@ -79,7 +79,7 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 	real,dimension(2) :: wl
 	complex,dimension(2) :: vcl,vvl
 
-	real :: vcoul,v2dk,v3diel,v3davg,v2dt,v2dtavg,v0dt,v2dt2
+	real :: vcoul,v2dk,v3diel,v3davg,v3daniso,v2dt,v2dtavg,v0dt,v2dt2
 	real :: v2dohono,v2drk,v1dt,v2d,v2diel,v2dlavg,v2davgtpv,v2dtpv
 	real :: v1d,v1diel
 
@@ -148,6 +148,10 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 	case("V3DLAVG")
 
 		vcoul1= v3davg(kpt1,kpt2i,ediel(2),rlat,ngrid,tolr)
+
+	case("V3DANISO")
+
+		vcoul1= v3daniso(kpt1,kpt2i,ediel,rlat,ngrid,tolr)
 		
 	case("V2D")
 

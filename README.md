@@ -157,6 +157,57 @@ strengths, as they are.
 The Berry curvature (`BERRY`, `BERRY_BZ`) is a property of the eigenvectors and
 does not use the scissor either.
 
+Anisotropic 3D screening for the BSE
+-----------------------------------
+
+Use `V3DANISO` for a bulk crystal whose electronic dielectric tensor is diagonal
+in the Cartesian frame of the model. For example, the following input sets
+the dimensionless DFT values $(\varepsilon_{xx},\varepsilon_{yy},\varepsilon_{zz})=(4,5,7)$.
+
+```
+SYSDIM= 3D
+COULOMB_POT= V3DANISO
+EDIEL= 4.0 5.0 7.0
+```
+
+Supply the **electronic (clamped-ion)** relative permittivities in $x,y,z$ order.
+Use positive, finite values separated by spaces or commas. The axes are Cartesian
+even for a nonorthogonal cell. BeXos reads these values from the input and sets
+the off-diagonal entries to zero. A single `EDIEL` value sets all three entries.
+The default is 1 (vacuum). The layer parameters `EDIEL_T`, `EDIEL_B` and `EDIEL_Z`
+do not enter this model.
+
+For the direct electron–hole attraction, BeXos uses the long-range interaction
+
+$$
+W(\mathbf q)=\frac{4\pi e^2}{\mathbf q^{T}\boldsymbol{\varepsilon}^{\mathrm{DFT}}_\infty\mathbf q}
+=\frac{4\pi e^2}{\varepsilon_{xx}q_x^2+\varepsilon_{yy}q_y^2+\varepsilon_{zz}q_z^2}.
+$$
+
+This is the $\mathbf G=\mathbf G'=0$ term of [Freysoldt et al., *Dielectric
+anisotropy in the GW space–time method*, Comput. Phys. Commun. **176**, 1
+(2007)](https://doi.org/10.1016/j.cpc.2006.07.018),
+[Eq. (19)](https://arxiv.org/pdf/cond-mat/0608215#page=8). Here the macroscopic
+tensor is held fixed for all momentum transfers. The direct kernel includes
+the attractive sign and mesh weight $-W/(N_k\Omega)$, with $\Omega$ the
+real-space unit-cell volume. Equal diagonal entries reproduce the direct
+interaction of `V3DLAVG`.
+
+At $\mathbf q=0$ and for $|\mathbf q|<\mathrm{KTOL}$, BeXos averages the screened
+interaction over the centered reciprocal cell spanned by $\mathbf b_i/N_i$.
+At a zone boundary each equally short image contributes its own $W$ times
+its own vertices. Finite-$Q$ exchange stays bare. Both the optical and
+finite-$Q$ BSE support this model at zero and finite temperature.
+
+For the zero-temperature optical BSE with `DFT=S`, `BSE_SYM= PG` and
+`BSE_SYM= ALL` retain only crystal operations whose Cartesian rotations
+satisfy $R^T\varepsilon R=\varepsilon$. For example, on the cubic rocksalt
+test mesh, `EDIEL= 3.5 3.5 3.5` allows 48 operations, `3.5 3.5 6` allows
+16, and `2 3.5 6` allows 8. The kernel is even in $\mathbf q$, so the tensor
+preserves time reversal when the underlying model and mesh allow it.
+Use `BSE_SYM_CHECK= T` to inspect the usable group before solving.
+Run `make test-v3daniso` to check the kernel and its cell integral.
+
 Two-dimensional Coulomb interactions
 ------------------------------------
 
@@ -890,8 +941,8 @@ Input file format
 Each line of the input file is `KEY= value`. Any number of blanks or tabs (or none) may surround the key, the `=` and the
 value (`NGX=24`, `NGX = 24` and `NGX=<tab>24` are the same), keys may be upper or lower case, a comment starts at `#` or `!`
 (outside quotes), and blank lines are skipped; Windows line endings are accepted. A value is the text between matching
-quotes, or the first word after the `=` (an unquoted path with `/` is read as it is). A line without `=` and an unknown
-key are ignored, as before.
+quotes, or the first word after the `=` (an unquoted path with `/` is read as it is). For `COULOMB_POT= V3DANISO`,
+`EDIEL` also accepts three unquoted values on one line. A line without `=` and an unknown key are ignored, as before.
 
 BSE q-path MPI parallelism
 --------------------------

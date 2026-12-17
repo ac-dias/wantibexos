@@ -642,6 +642,13 @@ contains
 			ok=abs(abs(o%r(3,3))-1)<1.d-5
 		case ('V1DT')
 			ok=abs(abs(o%r(1,1))-1)<1.d-5
+		case ('V3DANISO')
+			! R^T epsilon R = epsilon iff R only mixes axes with equal EDIEL.
+			do i=1,3
+				do j=1,3
+					if (ediel(i)/=ediel(j).and.abs(o%r(i,j))>1.d-6) ok=.false.
+				end do
+			end do
 		case ('V3D','V3DL','V3DAVG','V3DLAVG','V2D','V2DL','V2DLAVG','V2DK','V2DRK','V2DOH','V0DT','V1D','V1DL')
 			continue
 		case default

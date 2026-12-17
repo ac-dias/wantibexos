@@ -668,6 +668,16 @@ def main():
     assert group_order(run(TPV_CELLAVG='T')) < 12
     for potential in ('V2DTAVG', 'V1DT'):
         assert group_order(run('rocksalt', COULOMB_POT=potential)) == 16
+    # EDIEL precedes COULOMB_POT in this input. The cubic group must respect
+    # the tensor as well as the lattice, including in the reduced solve.
+    for eps, order in [(3.5, 48), ('3.5, 3.5, 6', 16), ('2 3.5 6', 8)]:
+        assert group_order(run('rocksalt', COULOMB_POT='V3DANISO', EDIEL=eps)) == order
+    for eps in ['2 3', '1 2 3 4', '0 2 3', '1 -2 3', '1 2 NaN', 'Inf']:
+        run('rocksalt', COULOMB_POT='V3DANISO', EDIEL=eps, reject='V3DANISO requires EDIEL')
+    compare_spectra(run('rocksalt', solve=True, COULOMB_POT='V3DLAVG'),
+                    run('rocksalt', solve=True, COULOMB_POT='V3DANISO', EDIEL='3.5 3.5 3.5'))
+    aniso = dict(solve=True, COULOMB_POT='V3DANISO', EDIEL='2 3.5 6', NTHREADS=2)
+    compare_spectra(run('rocksalt', **aniso), run('rocksalt', BSE_SYM='ALL', **aniso))
     assert group_order(run(BSE_SYM_GROUP='"1-12"')) == 12
     assert group_order(run(BSE_SYM_GROUP='"1, 7"')) == 2
     run(BSE_SYM_GROUP='"1,5"', reject='not closed')

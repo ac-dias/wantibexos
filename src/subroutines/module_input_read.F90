@@ -531,6 +531,7 @@ subroutine input_read
 	character(len=70) :: a
 	character(len=1024) :: b
 	character(len=1024) :: rawline
+	character(len=1024) :: ediel_input
 	logical :: hasline
 	character(len=70) :: add
 	integer :: erro
@@ -663,6 +664,7 @@ subroutine input_read
 	ediel(1) = 1.0
 	ediel(2) = 1.0
 	ediel(3) = 1.0
+	ediel_input = '1.0'
 	ez = 1.0
 	w = 0.0
 	lc = 1.0
@@ -1219,7 +1221,8 @@ subroutine input_read
 
 	case ("EDIEL=")
 
-		read(b,*) ediel(2) 		
+		! COULOMB_POT can occur later in the file.
+		ediel_input = b
 
 	case ("EDIEL_B=")
 
@@ -1390,10 +1393,36 @@ subroutine input_read
 
 	end do
 
-
-
-
+	if (coultype=='V3DANISO') then
+		call read_ediel_diagonal(ediel_input,ediel)
+	else
+		read(ediel_input,*) ediel(2)
+	end if
 end subroutine input_read
+
+
+subroutine read_ediel_diagonal(value,diag)
+	use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+	implicit none
+	character(*),intent(in) :: value
+	real,intent(out) :: diag(3)
+	character(len=len(value)+2) :: fields
+	character :: extra
+	integer :: io
+
+	! A slash terminates the list-directed read, leaving missing entries
+	! at zero. The extra field detects more than three components.
+	fields=trim(adjustl(value))//' /'
+	diag=0.
+	extra=' '
+	if (scan(value,'/*')/=0) goto 100
+	read(fields,*,iostat=io) diag,extra
+	if (io/=0 .or. extra/=' ') goto 100
+	if (scan(trim(adjustl(value)),' ,')==0) diag=diag(1)
+	if (all(ieee_is_finite(diag)).and.all(diag>0.)) return
+100	write(*,'(a)') 'V3DANISO requires EDIEL= eps_xx eps_yy eps_zz or one isotropic value, all finite and positive'
+	stop 1
+end subroutine read_ediel_diagonal
 
 
 subroutine input_split_line(line,key,val,found)
@@ -1402,7 +1431,7 @@ subroutine input_split_line(line,key,val,found)
 	! value can follow the "=" directly, and "KEY =value" is read as well); the key can be written in lower case; a
 	! comment starts at # or ! outside of quotes; blank and comment lines are skipped (found = .false.).
 	! key comes back in upper case with its "=" (the form of the cases of input_read), val as the value: the text
-	! between matching quotes, or the first blank-delimited word (so that an unquoted path with "/" is read as it is).
+	! between matching quotes, the EDIEL list, or the first blank-delimited word (including "/" in unquoted paths).
 
 	implicit none
 
@@ -1465,6 +1494,8 @@ subroutine input_split_line(line,key,val,found)
 		else if (iend > 1) then
 			val = rest(2:iend)
 		end if
+	else if (key=='EDIEL=') then
+		val = rest
 	else
 		iend = index(rest,' ')
 		if (iend == 0) iend = len(rest)+1
@@ -1684,9 +1715,13 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A8,F8.4)") "W_COUL= ",w
 	write(unitout,"(A4,F8.4)") "LC= ",lc
 	write(unitout,"(A5,F8.4)") "R_0= ",r0
-	write(unitout,"(A9,F8.4)") "EDIEL_T= ", ediel(1)
-	write(unitout,"(A9,F8.4)") "EDIEL_B= ", ediel(3)
-	write(unitout,"(A7,F8.4)") "EDIEL= ", ediel(2)
+	if (coultype=='V3DANISO') then
+		write(unitout,'(a,3(1x,g0))') 'EDIEL=',ediel
+	else
+		write(unitout,"(A9,F8.4)") "EDIEL_T= ", ediel(1)
+		write(unitout,"(A9,F8.4)") "EDIEL_B= ", ediel(3)
+		write(unitout,"(A7,F8.4)") "EDIEL= ", ediel(2)
+	end if
 	write(unitout,"(A11,F8.4)") "TPV_KAPPA= ",tpv_kappa
 	write(unitout,"(A9,F8.4)") "TPV_QTF= ",tpv_qtf
 	write(unitout,"(A9,F8.4)") "TPV_HWP= ",tpv_hwp

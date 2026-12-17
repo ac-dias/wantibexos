@@ -149,6 +149,14 @@ $(BUILD_DIR)/tests/test_bse_q0_optics.x: tests/test_bse_q0_optics.F90 $(BUILD_DI
 test-nonorth-optics: $(BUILD_DIR)/tests/test_nonorth_optics.x
 	@$(BUILD_DIR)/tests/test_nonorth_optics.x
 
+.PHONY: test-v3daniso
+test-v3daniso: $(BUILD_DIR)/tests/test_v3daniso.x
+	@$(BUILD_DIR)/tests/test_v3daniso.x
+
+$(BUILD_DIR)/tests/test_v3daniso.x: tests/test_v3daniso.F90 $(LIB_FILE) makefile.inc
+	@mkdir -p $(dir $@)
+	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)
+
 test-v2dlavg: $(BUILD_DIR)/tests/test_v2dlavg.x
 	@$(BUILD_DIR)/tests/test_v2dlavg.x
 

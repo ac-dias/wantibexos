@@ -59,12 +59,12 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 	complex,dimension(w90basis) :: rphase
 	real :: ang
 
-	real :: vcoulk,vcoulq
+	real :: vcoulk,vcoulq,image_w(27)
 	logical :: need_q,layered
 	real,dimension(2) :: wl
 	complex,dimension(2) :: vcl,vvl
 
-	real :: v2dk,vcoul,v3diel,v3davg,v2dt,v2dtavg,v0dt,v2dt2
+	real :: v2dk,vcoul,v3diel,v3davg,v3daniso,v2dt,v2dtavg,v0dt,v2dt2
 	real :: v2dohono,v2drk,v1dt,v2d,v2diel,v2dlavg,v2davgtpv,v2dtpv
 	real :: v1d,v1diel
 
@@ -80,10 +80,11 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 
 
 	! Fold q = kpt1-kpt2 to its shortest image q+G: V(q) is not periodic
-	! in q. Equally short boundary images give the same V; the centre-phase
-	! vertices below are averaged over them.
+	! in q. For anisotropic screening, equally short images can have
+	! different W. Average each W times its own pair of direct vertices.
 	call bse_q_images(kpt1,kpt2,rlat,nimg,gshift)
 	kpt2f=kpt2+gshift(:,1)
+	image_w(:nimg)=1.0
 	! the exchange term needs Q itself as its shortest image too
 	call bse_q_images(vq,v0,rlat,nimgq,gshiftq)
 	vq=vq-gshiftq(:,1)
@@ -132,6 +133,18 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 
 		vcoulk= v3davg(kpt1,kpt2f,ediel(2),rlat,ngrid,tolr)
 		if (need_q) vcoulq= v3davg(vq,v0,ediel(2),rlat,ngrid,tolr)
+
+	case("V3DANISO")
+
+		vcoulk= v3daniso(kpt1,kpt2f,ediel,rlat,ngrid,tolr)
+		if (nimg>1) then
+			image_w(1)=vcoulk
+			do img=2,nimg
+				image_w(img)=v3daniso(kpt1,kpt2+gshift(:,img),ediel,rlat,ngrid,tolr)
+			end do
+			vcoulk=1.0
+		end if
+		if (need_q) vcoulq= v3davg(vq,v0,1.0,rlat,ngrid,tolr)
 		
 	case("V2D")
 
@@ -247,7 +260,7 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 		do img=1,nimg
 			qimg=kpt1-kpt2-gshift(:,img)
 			call ff_direct_vertices_kq(ffdat,qimg,kpt2,kq2,est2(4),rlat,vbc1,vbc2,vbv1,vbv2,vc,vv)
-			dirv=dirv+vc*vv
+			dirv=dirv+image_w(img)*vc*vv
 		end do
 		dirv=dirv/real(nimg)
 	end if
@@ -272,7 +285,7 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 				qimg=kpt1-kpt2-gshift(:,img)
 				call sandwich_phase(w90basis,vbc1,skq,skpq,vbc2,qimg,tau,vc)
 				call sandwich_phase(w90basis,vbv1,sk,skp,vbv2,qimg,tau,vv)
-				dirv=dirv+vc*conjg(vv)
+				dirv=dirv+image_w(img)*vc*conjg(vv)
 			end do
 			dirv=dirv/real(nimg)
 		end if
@@ -298,7 +311,7 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 					end do
 					vc=sum(conjg(vbc1)*vbc2*rphase)
 					vv=sum(conjg(vbv2)*vbv1*conjg(rphase))
-					dirv=dirv+vc*vv
+					dirv=dirv+image_w(img)*vc*vv
 				end do
 				dirv=dirv/real(nimg)
 			end if
@@ -324,7 +337,7 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 			if (est1(1) .ne. est2(1) .and. .not. ffdat%direct) then
 				call prodintsq(vbc,vbc2,w90basis,vc)
 				call prodintsq(vbv,vbv1,w90basis,vv)
-				dirv=vc*vv
+				dirv=(sum(image_w(:nimg))/real(nimg))*vc*vv
 			end if
 			if (modq .ne. 0. .and. .not. ffdat%exchange) then
 				call prodintsq(vbc,vbv1,w90basis,vcv)
