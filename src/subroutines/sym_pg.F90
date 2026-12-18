@@ -11,7 +11,7 @@ module sym_pg
 #endif
 	use bse_formfactor, only: ff_data
 	use bse_q_optics, only: rmn_data
-	use bse_tables, only: open_bse_tables,write_ipa_tables,write_bse_row
+	use bse_tables, only: open_bse_tables,write_ipa_tables,write_bse_row,write_exciton
 	use omp_lib, only: omp_get_wtime
 	use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 	implicit none
@@ -243,7 +243,7 @@ contains
 				call write_bse_row(energy,act,cpol)
 				if (allocated(psi).and.state>=excwf0.and.state<=excwff) then
 					call expand_partner(stars,j,i,x,psi)
-					call excwf(outputfolder,b%nk,b%k,nc,nv,b%occ,stt,energy,state,psi)
+					call write_exciton(b%k,b%occ,stt,energy,state,psi,b%v)
 				end if
 				state=state+1
 			end do

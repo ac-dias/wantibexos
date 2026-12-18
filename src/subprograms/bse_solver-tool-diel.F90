@@ -2086,7 +2086,7 @@ allocate(elpa_eigenvectors_r(lld,max(1,locc)),stat=erro)
 						allocate(rb_cvec(dimbse))
 						do i=excwf0,excwff
 							call rb_expand(hbse_r(:,i),rb_cvec)
-							call excwf(outputfolder,ngkpt,kpt,nc,nv,nocpk,stt,W(i),i,rb_cvec)
+							call write_exciton(kpt,nocpk,stt,W(i),i,rb_cvec,vector,wannier_centers)
 						end do
 						deallocate(rb_cvec)
 					end if
@@ -2121,7 +2121,7 @@ allocate(elpa_eigenvectors_r(lld,max(1,locc)),stat=erro)
 						call bse_eigenvector_column_dist_real(dimbse,hbse_dist_r,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,i,rb_rvec,MPIError)
 						if (Node == 0) then
 							call rb_expand(rb_rvec,rb_cvec)
-							call excwf(outputfolder,ngkpt,kpt,nc,nv,nocpk,stt,W(i),i,rb_cvec)
+							call write_exciton(kpt,nocpk,stt,W(i),i,rb_cvec,vector,wannier_centers)
 						end if
 					end do
 					deallocate(rb_rvec,rb_cvec)
@@ -2154,7 +2154,7 @@ allocate(elpa_eigenvectors_r(lld,max(1,locc)),stat=erro)
 			if (Node == 0) then
 				if (bsewf) then
 					do i=excwf0,excwff
-						call excwf(outputfolder,ngkpt,kpt,nc,nv,nocpk,stt,W(i),i,hbse(:,i))
+						call write_exciton(kpt,nocpk,stt,W(i),i,hbse(:,i),vector,wannier_centers)
 					end do
 				end if
 
@@ -2186,7 +2186,7 @@ allocate(elpa_eigenvectors_r(lld,max(1,locc)),stat=erro)
 				allocate(eigvec_dist(dimbse))
 				do i=excwf0,excwff
 					call bse_eigenvector_column_dist(dimbse,hbse_dist,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,i,eigvec_dist,MPIError)
-					if (Node == 0) call excwf(outputfolder,ngkpt,kpt,nc,nv,nocpk,stt,W(i),i,eigvec_dist)
+					if (Node == 0) call write_exciton(kpt,nocpk,stt,W(i),i,eigvec_dist,vector,wannier_centers)
 				end do
 				deallocate(eigvec_dist)
 			end if

@@ -10,6 +10,7 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 	use omp_lib
 	use hamiltonian_input_variables
+	use bse_tables, only: write_exciton
 	use input_variables, only: bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bse_qfold, tpv_layers
 	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_center_setup
 	use bse_formfactor, only: ff_data, ff_read, ff_destroy, ff_setup_check, ff_mesh_check, ff_overlap_check
@@ -17,7 +18,7 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	implicit none
 
 	real,parameter:: pi=acos(-1.)
-	integer :: dimbse
+	integer :: dimbse,nsk,isk,jsk
 	real,allocatable,dimension(:,:) :: exk !(dimbse,nqpts*npath)
 
 
@@ -474,10 +475,10 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	deallocate(eaux)
 
+	! The orthogonal kernel ignores S but its array arguments must be valid.
+	nsk=merge(ngkpt,1,dft=='S')
+	allocate(sk(w90basis,w90basis,nsk))
 	if (dft .eq. "S") then
-	
-		! Keep each overlap matrix contiguous when passed into the BSE kernel.
-		allocate(sk(w90basis,w90basis,ngkpt))
 		
 		do i=1,ngkpt
 		
@@ -525,7 +526,8 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			write(checkpoint_label,"(I8.8)") i
 			checkpoint_path=trim(outputfolder)//trim(bsekpathcheckpointfile)//"_q"//checkpoint_label//".bin"
 			call bse_kpath_checkpoint_read(checkpoint_path,i,dimbse,q,exk(:,i),checkpoint_loaded)
-			if (checkpoint_loaded) then
+			! Checkpoints hold energies only. Recompute requested wavefunctions.
+			if (checkpoint_loaded.and..not.bsewf) then
 				checkpoints_loaded=checkpoints_loaded+1
 				cycle q_loop
 			end if
@@ -611,9 +613,8 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		end do
 	!$omp end parallel do
 	
+	allocate(skq(w90basis,w90basis,nsk))
 	if (dft .eq. "S") then
-	
-		allocate(skq(w90basis,w90basis,ngkpt))
 		
 		 
 		do i2=1,ngkpt
@@ -651,24 +652,18 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 		hbse=0.
 
-	!$omp parallel do 
-        !collapse(2)
-
+	!$omp parallel do private(j,isk,jsk)
 		do i2=1,dimbse
-
-
-
+			isk=min(nsk,stt_bse(4,i2))
 			do j=i2,dimbse
-
-
-
+				jsk=min(nsk,stt_bse(4,j))
 
 hbse(i2,j)= matrizelbsekqtemp(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,rlat,stt_bse(:,i2),&
           energyq(stt_bse(4,i2),stt_bse(3,i2))&
           ,energy(stt_bse(4,i2),stt_bse(2,i2)),vectorq(:,stt_bse(3,i2),stt_bse(4,i2)),vector(:,stt_bse(2,i2),stt_bse(4,i2)),&
           kpt_bse(:,stt_bse(4,i2)),stt_bse(:,j),energyq(stt_bse(4,j),stt_bse(3,j)),energy(stt_bse(4,j),stt_bse(2,j))&
           ,vectorq(:,stt_bse(3,j),stt_bse(4,j)),vector(:,stt_bse(2,j),stt_bse(4,j)),kpt_bse(:,stt_bse(4,j)),temp,dft,nvec,rvec,&
-          sk(:,:,stt_bse(4,i2)),sk(:,:,stt_bse(4,j)),skq(:,:,stt_bse(4,i2)),skq(:,:,stt_bse(4,j)),&
+          sk(:,:,isk),sk(:,:,jsk),skq(:,:,isk),skq(:,:,jsk),&
           use_center_phase,wannier_centers,ffdat)
 
 			end do
@@ -933,7 +928,7 @@ hbse(i2,j)= matrizelbsekqtemp(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,r
 	
 	      	do i2=excwf0,excwff
       	
-      			call excwfi(outputfolder,ngkpt,kpt,q,nc,nv,nocpk,stt,W(i2),i2,i,hbse(:,i2))
+			call write_exciton(kpt,nocpk,stt,W(i2),i2,hbse(:,i2),vector,wannier_centers,i,q,nocpq,vectorq)
       	
       		end do
 	
@@ -993,11 +988,7 @@ hbse(i2,j)= matrizelbsekqtemp(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,r
 			call flush(300)
 		end if
 		
-		if (dft .eq. "S") then
-		
-			deallocate(skq)
-		
-		end if		
+		deallocate(skq)
 
 	end do q_loop
 
@@ -1065,11 +1056,7 @@ hbse(i2,j)= matrizelbsekqtemp(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,r
 	deallocate(rvec,hopmatrices)
 	deallocate(ihopmatrices,ovp,ffactor)
 	
-		if (dft .eq. "S") then
-		
-			deallocate(sk)
-		
-		end if		
+	deallocate(sk)
 
 	call cpu_time(tf)
 	call date_and_time(VALUES=values2)

@@ -2,8 +2,67 @@ module bse_tables
 	! File formats shared by the full and space-group optical BSE solvers.
 	implicit none
 	private
-	public :: open_bse_tables,write_ipa_tables,write_bse_row
+	public :: open_bse_tables,write_ipa_tables,write_bse_row,write_exciton
 contains
+	! Retain the legacy text tables. For real-space reconstruction also
+	! keep the actual band gauge (including rotations of degenerate states)
+	! and unrounded amplitudes together in one stream per Q. Each rank
+	! writes only its own Q, or rank zero writes the optical calculation.
+	subroutine write_exciton(kpt,occ,stt,energy,state,psi,vector,centres,iq,q,occq,vectorq)
+		use input_variables, only: outputfolder,nc,nv,ngrid,dft,bse_wf_export,excwf0,excwff
+		use hamiltonian_input_variables, only: rlat,systype
+		real,intent(in) :: kpt(:,:),energy
+		integer,intent(in) :: occ(:),stt(:,:),state
+		complex,intent(in) :: psi(nv*nc*size(occ)),vector(:,:,:)
+		integer,optional,intent(in) :: iq,occq(:)
+		real,optional,intent(in) :: centres(:,:),q(4)
+		real,allocatable :: tau(:,:)
+		complex,optional,intent(in) :: vectorq(:,:,:)
+		character(120) :: path
+		real :: momentum(3)
+		integer :: u,k,nk
+
+		nk=size(occ)
+		if (present(iq)) then
+			call excwfi(outputfolder,nk,kpt,q,nc,nv,occ,stt,energy,state,iq,psi)
+		else
+			call excwf(outputfolder,nk,kpt,nc,nv,occ,stt,energy,state,psi)
+		end if
+		if (.not.bse_wf_export) return
+		path=trim(outputfolder)//'exciton.bin'
+		momentum=0
+		if (present(iq)) then
+			write(path,'(a,i0,a)') trim(outputfolder)//'exciton_q',iq,'.bin'
+			momentum=q(2:4)
+		end if
+		if (state==excwf0) then
+			open(newunit=u,file=path,status='replace',action='write',access='stream',form='unformatted')
+			! Native 4-byte scalars, complex pairs. First integer marks byte order.
+			! Python reads C order (k,band,orbital) and (k,c,v), v fastest.
+			write(u) 'WTBEXC01',dft,systype,'   ',1,ngrid,nv,nc,size(vector,1),excwf0,excwff
+			allocate(tau(size(vector,1),3))
+			tau=0
+			if (dft=='S') then
+				call orbital_centres(size(vector,1),tau)
+			else if (present(centres)) then
+				tau=transpose(centres)
+			end if
+			write(u) transpose(rlat),momentum,transpose(tau),transpose(kpt),occ
+			if (present(iq)) then
+				write(u) occq
+				do k=1,nk
+					write(u) vector(:,:nv,k),vectorq(:,nv+1:,k)
+				end do
+			else
+				write(u) occ,vector
+			end if
+		else
+			open(newunit=u,file=path,status='old',action='write',access='stream',form='unformatted',position='append')
+		end if
+		write(u) state,energy,psi
+		close(u)
+	end subroutine
+
 	subroutine open_bse_tables(folder,tmcoef)
 		character(*),intent(in) :: folder
 		logical,intent(in) :: tmcoef

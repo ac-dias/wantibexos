@@ -150,6 +150,7 @@ call MPI_BCAST(berrybz,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 
 call MPI_BCAST(pponly,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(bsewf,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
+call MPI_BCAST(bse_wf_export,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(bsehamwrite,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(bsehamread,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(bsecentgrad,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)

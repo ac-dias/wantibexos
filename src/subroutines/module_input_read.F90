@@ -444,7 +444,7 @@ module input_variables
 	logical :: spec
 	logical :: berryk,berrybz
 	logical :: pponly
-	logical :: bsewf
+	logical :: bsewf,bse_wf_export
 	logical :: bsehamwrite,bsehamread
 	logical :: bsekpathcheckpoint
 	logical :: tmcoef
@@ -621,6 +621,7 @@ subroutine input_read
 	pponly = .false.
 	
 	bsewf = .false.
+	bse_wf_export = .false.
 
 	bsehamwrite = .false.
 	bsehamread = .false.
@@ -1072,6 +1073,9 @@ subroutine input_read
 	
 		read(b,*) excwf0
 		
+	case ("BSE_WF_EXPORT=")
+		read(b,*) bse_wf_export
+
 	case ("BSE_WF=")
 	
 		read(b,*) bsewf					
@@ -1393,6 +1397,7 @@ subroutine input_read
 
 	end do
 
+	if (bse_wf_export) bsewf=.true.
 	if (coultype=='V3DANISO') then
 		call read_ediel_diagonal(ediel_input,ediel)
 	else
@@ -1521,6 +1526,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	use input_variables, only: bse_sym,bse_sym_group,bse_sym_irreps,bse_sym_check
 	use input_variables, only: bse_sym_tol,bse_sym_htol,bse_sym_strict,bse_sym_average
 	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,tpv_layers,tpv_layersep,bse_qfold,bse_nstates,bse_real
+	use input_variables, only: bse_wf_export
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
 	integer :: unitout
@@ -1644,6 +1650,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A7,L1)")  "BERRY= ",berryk
 	write(unitout,"(A9,L1)")  "PP_ONLY= ",pponly
 	write(unitout,"(A8,L1)") "BSE_WF= ",bsewf	
+	if (bse_wf_export) write(unitout,"(A,L1)") "BSE_WF_EXPORT= ",bse_wf_export
 	write(unitout,"(A14,L1)") "BSE_HAM_SAVE= ",bsehamwrite
 	write(unitout,"(A14,L1)") "BSE_HAM_READ= ",bsehamread
 	write(unitout,"(A14,A70)") "BSE_HAM_FILE= ",bsehamfile

@@ -116,6 +116,15 @@ program main
 	stop 'Rename BSE_RMAT_FILE to BSE_CENTER_FILE in the input'
     end if
 
+	if (bsewf.and.(bse.or.bsekpath)) then
+		if (excwf0<1.or.excwff<excwf0.or.excwff>product(int(ngrid,8))*nv*nc) then
+			if (Node==0) write(*,*) 'BSE_WF needs 1 <= EXC_WF_I <= EXC_WF_F <= number of transitions'
+#ifdef MPI
+			call MPI_Finalize(MPIError)
+#endif
+			stop 1
+		end if
+	end if
 	call sym_validate(.false.)
 	if (bse_sym_check/='F') then
 		call sym_run(.false.,Node,Nodes)

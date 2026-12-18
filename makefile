@@ -113,7 +113,8 @@ $(SYM_OBJ)/sym_time.o: $(SYM_OBJ)/sym_model.o
 $(SYM_OBJ)/sym_blocks.o: $(SYM_OBJ)/sym_dist.o $(SYM_OBJ)/sym_time.o $(SYM_OBJ)/sym_ipa.o $(SYM_OBJ)/bse_fastkernel.o
 $(SYM_OBJ)/sym_pg.o: $(SYM_OBJ)/sym_blocks.o $(SYM_OBJ)/sym_lapack.o $(SYM_OBJ)/bse_tables.o
 $(SYM_OBJ)/sym_checks.o: $(SYM_OBJ)/sym_pg.o
-$(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(SYM_OBJ)/bse_tables.o
+$(BUILD_DIR)/subprograms/bse_solver-tool-diel.o $(BUILD_DIR)/subprograms/bse_solver-tool-diel-temp.o \
+    $(BUILD_DIR)/subprograms/bse_kpath-tool.o $(BUILD_DIR)/subprograms/bse_kpath-tool-temp.o: $(SYM_OBJ)/bse_tables.o
 $(SYM_OBJ)/bse_subs.o $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(SYM_OBJ)/sym_model.o
 $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(SYM_OBJ)/bse_symmetry.o
 
@@ -274,6 +275,10 @@ clean:
 .PHONY: all pp clean main test-bse-q-optics test-bse-q0-optics test-nonorth-optics test-v2dlavg test-bse-ff-kq test-bse-ff-exlay
 
 PYTHON ?= python3
+.PHONY: test-plot-exciton
+test-plot-exciton: $(MAIN_EXEC) test-excwf
+	$(PYTHON) tests/test_plot_exciton.py $(MAIN_EXEC)
+
 .PHONY: test-symmetry test-sym-models test-sym-full test-bse-sym
 test-sym-models:
 	$(PYTHON) tests/test_sym_models.py

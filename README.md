@@ -51,6 +51,176 @@ For distributed MPI BSE runs, the checkpoint is a single global matrix written
 with MPI-IO.  It can be restarted with a different MPI rank count or
 process-grid layout; each rank reads its own block-cyclic part of the matrix.
 
+Plotting exciton wavefunctions
+-----------------------------
+
+`utils/plot_exciton.py` plots the distribution on the k mesh, electron weights at Wannier
+centres, or the wavefunction at a fixed hole position. `make main` rebuilds the solver.
+`make pp` copies the Python utilities into `bin/`. You can also run them directly from
+`utils/`. Use Python 3.10+ with NumPy and Matplotlib. Continuous Wannier plots also
+use SciPy. SIESTA plots use `sisl` (tested with 0.16.4) and may need `netCDF4` for ion.nc.
+
+| Quantity | Command | Required data |
+| --- | --- | --- |
+| Reciprocal weight | `plot_exciton.py k` | Existing `exc_den_*.dat`, `exc_wf_*.dat` or binary export |
+| Probability at Wannier centres | `plot_exciton.py sites` | Binary export, centres and a hole orbital index |
+| Fixed-hole wavefunction | `plot_exciton.py real` | Binary export, hole coordinates and SIESTA orbitals or Wannier90 grids |
+
+With a Python environment active, install the dependencies for all three modes with
+`python3 -m pip install numpy matplotlib scipy sisl netCDF4`. Run
+`python3 utils/plot_exciton.py real --help` for the real-space options.
+
+### Exporting states
+
+Add these lines to a `BSE= T` or `BSE_BND= T` input, choosing the one-based range of
+states to plot. For a single state, set both limits to its index.
+
+```
+BSE_WF_EXPORT= T
+EXC_WF_I= 1
+EXC_WF_F= 3
+```
+
+The export is off by default. It enables `BSE_WF= T` and keeps the usual
+`exc_wf_*.dat` and `exc_den_*.dat` tables. In the same `OUTPUT` directory it writes
+`exciton.bin` for the optical solver or `exciton_q1.bin`, `exciton_q2.bin`, … for the
+Q path or grid. The file contains the lattice, available orbital centres, k points, Q,
+band windows, complex single-particle coefficients and all selected BSE eigenvectors.
+Its main storage cost per Q in bytes is
+`8 Nk [Norb (Nv + Nc) + Nstates Nv Nc]`. Each Q shares the band coefficients among
+its selected states. Use a separate output directory per calculation.
+The limits must satisfy `1 <= EXC_WF_I <= EXC_WF_F <= Nk Nv Nc`. When requesting
+a partial spectrum, keep the upper limit within the retained states. With
+`BSE_SYM_IRREPS`, select all blocks containing the requested states.
+`--state` defaults to the first exported state. Use distinct `-o` filenames
+for different Q points, slices or hole positions to keep all outputs.
+
+Real-space reconstruction needs the band coefficients **in the same gauge as the BSE
+eigenvectors**. A separate diagonalization can rephase or mix degenerate bands.
+Use a fresh solve for the export. A `BSE_HAM_READ` checkpoint does not record the
+original band gauge. The text tables alone suffice for reciprocal-space plots.
+At finite temperature the utility uses the eigenvectors of the symmetrized BSE
+as written, without additional optical occupation factors.
+
+### Reciprocal space
+
+```sh
+python3 utils/plot_exciton.py k out/exc_den_1.dat -o weight.png
+python3 utils/plot_exciton.py k out/exciton.bin --state 2 --fold --log -o zone.pdf
+python3 utils/plot_exciton.py k out/exc_wf_1.dat --transition 4 5 --component phase -o phase.png
+```
+
+The default weight is $P(\mathbf k)=\sum_{vc}|A_{vc\mathbf k}|^2$.
+It sums to one for a normalized state, up to rounding. `--transition V C` selects
+absolute band numbers and makes `--component real`, `imag` or `phase` available.
+The complex amplitude of one transition depends on the band gauge. For a varying
+occupation count at finite Q, use the binary export, which includes separate band
+offsets at k and k+Q. `--fold` uses the exported lattice to choose one nearest
+reciprocal image per point. The default xy projection adds coincident weights.
+Use `--plane xz` or `--plane yz` to change axes and `--slice 0` to fix the omitted
+Cartesian component to zero. k and Q are in inverse angstroms.
+
+### Wannier site weights
+
+```sh
+python3 utils/plot_exciton.py sites out/exciton.bin --state 1 --hole-orbital 2 --centres seed.wout -o sites.png
+```
+
+This pins the hole in Wannier orbital 2 of cell zero. The electron probabilities in
+orthonormal Wannier orbitals are summed at coincident centres and normalized over
+one k-mesh supercell. The cross marks the hole. `--centres` accepts a `.wout` or
+`_r.dat` file and can be omitted when the export contains the Wannier centres.
+This mode requires `DFT=W`. Squared expansion coefficients in a nonorthogonal
+SIESTA basis would not be probabilities.
+
+### Continuous real space
+
+```sh
+python3 utils/plot_exciton.py real out/exciton.bin --state 1 --siesta graphene.fdf \
+    --hole 0 0 10.6 --size 18 18 --grid 301 301 --log -o electron.png
+python3 utils/plot_exciton.py real out/exciton_q2.bin --state 1 --wannier seed \
+    --hole 1.2 0 0.6 --size 20 20 6 --grid 151 151 51 -o volume.png
+```
+
+All real-space coordinates and widths are Cartesian, in Å. Choose a hole where
+the valence wavefunction is appreciable. For example, for a sheet at z = 10 Å
+with $p_z$ states, try a point just above an atom. The default slice is xy through
+the hole. `--center X Y Z` moves the slice or box. Two sizes and counts refer to
+the selected plane. Three refer to x, y and z and produce a volume with an XSF
+file and a central slice. The grid includes both endpoints. Use
+`--component density` (default), `real`, `imag` or `phase` (radians) to choose
+the field shown in the figure and written to XSF. For a spinor amplitude,
+select a single pair with `--spins H E`. `--log` affects only the displayed density.
+
+* **SIESTA** uses the original FDF and its matching `*.ion.xml` or `*.ion.nc` files.
+  Keep these together as for `siesta2wtb.py`. The utility evaluates the numerical
+  orbitals with [sisl](https://sisl.readthedocs.io/en/latest/api/generated/sisl.AtomicOrbital.html),
+  including translated neighbours, using the overlap-normalized eigenvectors
+  from the solver. Keep the exact species, orbital order, radial functions and geometry
+  used for conversion. The lattice, orbital count and available centres are checked.
+  Spin blocks follow `siesta2wtb.py`. The default density sums the squared moduli
+  for all hole and electron spin pairs. `--spins 1 2` selects hole up and electron down.
+* **Wannier90** uses `seed.wout`, `seed_r.dat` and `seed_00001.xsf`, … from the same
+  Wannierization. Supply the seed path without an extension. Set `write_rmn = true`,
+  `wannier_plot = true` and `wannier_plot_format = xcrysden`. Provide the UNK files
+  and choose a [plot supercell](https://wannier90.readthedocs.io/en/latest/user_guide/wannier90/parameters/#post-processing)
+  large enough to contain the tails. Only real, non-spinor functions (`NP`) are
+  supported by this XSF route. The grids are normalized and their relative phases
+  are recovered using the position matrix as in `wannier2wtb.py`. The utility
+  rejects disconnected phase references or calibration dipoles differing by more
+  than 10%. It linearly interpolates the sampled functions. Check convergence with
+  the plot window and resolution. Hoppings and centres alone cannot specify the shapes.
+
+The complex amplitude is
+
+$$
+\Psi(\mathbf r_e,\mathbf r_h) =
+\sum_{vc\mathbf k} A_{vc\mathbf k} \,
+\psi_{c,\mathbf k+\mathbf Q}(\mathbf r_e)\,
+\psi^*_{v,\mathbf k}(\mathbf r_h), \qquad
+\psi_{n\mathbf k}(\mathbf r) = \frac{1}{\sqrt{N_k}}
+\sum_{a\mathbf R} C_{an}(\mathbf k) e^{i\mathbf k\cdot\mathbf R}
+\phi_a(\mathbf r-\mathbf R).
+$$
+
+Here $\phi_a$ already includes its home-cell centre. The inverse FFT uses the full
+mesh with its shift and the electron momentum Q. The density repeats after the k-mesh
+supercell. Increase the mesh to separate periodic images. The plotted
+$|\Psi|^2$ is a slice of the joint density in Å⁻⁶, with no renormalization over
+the plotting window. The overall phase is arbitrary and individual members of a
+degenerate multiplet can mix between runs.
+
+Every figure has a same-stem `.npz` archive. For real space it contains
+`x, y, z, hole, field` and the complex `psi[x,y,z,hole_spin,electron_spin]`.
+For k space it contains `k, weight` and, for a chosen transition, `amplitude`.
+Site data contain `xyz, weight, hole, hole_orbital`. The k-space and site archives
+retain the full three-dimensional point lists before projection or slicing.
+
+### Reading and checking the data
+
+From the repository root, inspect the amplitudes before plotting or read back
+the full complex grid saved alongside `electron.png`.
+
+```python
+import numpy as np
+from utils.wtb_exciton import read_exciton, reciprocal
+
+ex = read_exciton("out/exciton.bin", state=1)
+print(ex.energy, ex.a.shape)       # eV and (Nk, Nc, Nv)
+print(reciprocal(ex).sum())        # approximately one
+
+with np.load("electron.npz") as grid:
+    density = (np.abs(grid["psi"])**2).sum(axis=(-2, -1))
+    print(density.shape)           # (301, 301, 1) for the xy example
+```
+
+The [binary reader](utils/wtb_exciton.py) documents the `WTBEXC01` layout.
+It checks the file size, memory-maps the shared band coefficients and reads only
+the requested exciton. Run `make test-plot-exciton PYTHON=python3` for the solver,
+gauge, grid and plotting tests. The numerical ion test runs when sisl is installed.
+To test a two-rank MPI build, run
+`python3 tests/test_plot_exciton.py bin/wtb.x --mpiexec "$(command -v mpiexec)"`.
+
 Q=0 position matrix and orbital centres
 ---------------------------------------
 
@@ -976,6 +1146,7 @@ file and then atomically renamed, so an interrupted write cannot replace a
 previous valid checkpoint.  Checkpoints are native binary files: reuse them
 only with the same executable/platform and unchanged physical BSE inputs (`BSE_FF` among them).  Use
 a different prefix or disable the option for a fresh calculation.
+Wavefunction requests recompute each Q because these checkpoints contain only energies.
 
 BSE q-grid sampling
 -------------------

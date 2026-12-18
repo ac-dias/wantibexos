@@ -17,6 +17,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 	use omp_lib
 	use hamiltonian_input_variables
+	use bse_tables, only: write_exciton
 	use input_variables, only: bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bseffecut, sysdim, bse_qfold, bse_nstates, tpv_layers
 	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_center_setup, &
 		center_phase_build, rmn_apply_q0_optical_correction, rmn_dfts_dipoles
@@ -1446,7 +1447,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		if (Node == 0) then
 			if (bsewf) then
 				do i=excwf0,excwff
-					call excwf(outputfolder,ngkpt,kpt,nc,nv,nocpk,stt,W(i),i,hbse(:,i))
+					call write_exciton(kpt,nocpk,stt,W(i),i,hbse(:,i),vector,wannier_centers)
 				end do
 			end if
 
@@ -1479,7 +1480,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			do i=excwf0,excwff
 				call bse_eigenvector_column_dist(dimbse,hbse_dist,lld,locr,locc,mb,nb,myrow,mycol, &
 				                                     nprow,npcol,i,eigvec_dist,MPIError)
-				if (Node == 0) call excwf(outputfolder,ngkpt,kpt,nc,nv,nocpk,stt,W(i),i,eigvec_dist)
+				if (Node == 0) call write_exciton(kpt,nocpk,stt,W(i),i,eigvec_dist,vector,wannier_centers)
 			end do
 			deallocate(eigvec_dist)
 		end if
