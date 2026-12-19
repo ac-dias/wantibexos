@@ -151,8 +151,12 @@ def test_blocks(run, models, ranks, elpa):
         mode = 'ALL' if tr else 'PG'
         pairs, total = map(int, re.search(rf'{mode} seed k pairs (\d+) of (\d+)', log).groups())
         assert 0 < pairs <= total == nk * (grey if tr else pg)
+        added = set(re.findall(r'^C9 BRIGHT adds (\S+) ', log, re.M))
         dark = {r[1] for r in map(str.split, log.splitlines())
-                if len(r) == 8 and r[0] == 'C10' and r[-2] == 'F'}
+                if len(r) == 8 and r[0] == 'C10' and r[-2] == 'F'} - added
+        weights = {g: float(w) for g, w in re.findall(r'^C9 weight (\S+) +(\S+)$', log, re.M)}
+        assert weights.keys() == mult.keys(), path
+        strength = dict.fromkeys(mult, 0.)
         seen = dict.fromkeys(mult, 0)
         states = rows(path / 'bse_oscf.dat')
         start = 0
@@ -164,6 +168,7 @@ def test_blocks(run, models, ranks, elpa):
             if label in dark:
                 assert max(map(float, f)) < 1.e-6, (path, line)
             seen[label] += 1
+            strength[label] += sum(map(float, f))
             group = states[start:start+d]
             assert group and all(abs(r[0]-float(e)) < 5.e-6 for r in group), (path, line)
             if len(group) == d:
@@ -175,6 +180,14 @@ def test_blocks(run, models, ranks, elpa):
         assert start >= len(states)
         if len(states) == dim:
             assert start == dim and all(seen[g] == m for g, (_, m) in mult.items()), path
+            # Each irrep's excitons span its subspace, so their summed
+            # strengths are the C9 projection of the dipoles on it.
+            total = sum(strength.values())
+            selected = {r[1] for r in map(str.split, log.splitlines())
+                        if len(r) == 8 and r[0] == 'C10' and r[-1] == 'T'}
+            if total > 0 and selected == set(mult):
+                for g in mult:
+                    assert abs(strength[g]/total - weights[g]) < 1.e-3, (path, g, strength[g]/total, weights[g])
         return data
 
     def compare(path, ref, *, per_level=True, spectra=False):
@@ -252,7 +265,7 @@ def test_blocks(run, models, ranks, elpa):
             log = (path / 'log_bse_optics.dat').read_text()
             mem = estimate(path)
             assert 'Largest predicted block: 11' in mem and f'Largest single-block {algo} workspace' in mem
-            assert 'Sparse partner columns on rank zero:' in mem
+            assert 'Seed partner columns on rank zero:' in mem and 'Projection work per OpenMP thread' in mem
             if tr:
                 compare_by_label(path, pg)
                 assert '343 real and 0 complex entries' in mem and 'IPA diagonalizations: 4 of 16' in mem
@@ -385,7 +398,9 @@ def test_blocks(run, models, ranks, elpa):
             if expected:
                 total, high = map(int, re.search(r'MPI seed k pairs across ranks (\d+) max per rank (\d+)', log).groups())
                 distinct = int(re.search(r'(?:PG|ALL) seed k pairs (\d+) of ', log)[1])
-                assert total > high > 0 and high <= distinct <= total
+                # Each star pair is projected by exactly one rank.
+                assert total == distinct and total > high > 0, (path, total, high, distinct)
+                assert re.search(r'MPI star pairs \d+ exchange rounds 1 ', log), path
             return log
 
         # Even the largest block has just eleven copies. Every matrix must
@@ -458,7 +473,15 @@ def test_blocks(run, models, ranks, elpa):
     solve(BSE_NSTATES=1, reject='EXC_WF_F', **wf)
     solve(BSE_SYM_IRREPS='BRIGHT', BSE_WF='T', EXC_WF_I=3, EXC_WF_F=3, reject='excluded irrep')
     solve(ff='broken', reject='C7:')
-    solve(variant='dipole', BSE_SYM_IRREPS='BRIGHT', reject='C9:')
+    # Position data that breaks operations leaves a smaller group. BRIGHT
+    # still runs and keeps the strength of the full solve of that model.
+    # H keeps D3h, so E' pairs split into exactly degenerate Cs irreps that
+    # a full solve mixes: compare the total tensor and the spectra.
+    reference = solve(variant='dipole', full=True, **spec)
+    path = solve(variant='dipole', BSE_SYM_IRREPS='BRIGHT', **spec)
+    log = (path / 'log_bse_optics.dat').read_text()
+    assert 'C9 warning' in log and 'Usable group Cs order 2 ' in log
+    compare(path, reference, per_level=False, spectra=True)
     print(f'PG and ALL ({comparisons} comparisons) max energy {worst_energy:.3g} eV, '
           f'scaled strengths {worst_strength:.3g}, dielectric {worst_spectrum:.3g}')
 
@@ -651,8 +674,11 @@ def main():
     run('graphene', NGX=6, NGY=6, reject='C8:')
     run('hbn-2x2', NBANDSV=8, reject='C8:')
     run(variant='nolabel', PARAMS_FILE='"missing.dat"', reject='C2:')
-    run(variant='dipole', BSE_SYM_IRREPS='BRIGHT', reject='C9:')
+    assert 'C9 warning' in run(variant='dipole', BSE_SYM_IRREPS='BRIGHT')
     assert 'C9 warning' in run(variant='dipole')
+    text = run()
+    outside = float(re.search(r'C9 dipole weight outside the vector irreps +(\S+) +closure +(\S+)', text)[1])
+    assert outside < 1.e-6 and 'C9 weight Ep ' in text
     for name, variant in [('hbn', 'swap'), ('rocksalt', 'sign'), ('hbn', .02)]:
         assert group_order(run(name, variant=variant)) < CASES[name][-1]
     text = run(variant=.002)

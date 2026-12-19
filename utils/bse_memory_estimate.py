@@ -478,7 +478,7 @@ def print_symmetry_estimate(nk: int, nc: int, nv: int, model: HamiltonianInfo, p
             elif mode == "pg" or "C7T failed" not in text:
                 nrep = seeds
             prefix = "ALL" if tr else "PG"
-            basis = re.search(rf"{prefix} sparse partner entries (\d+)", text)
+            basis = re.search(rf"{prefix} seed entries per rank (\d+)", text)
             if basis:
                 partner_entries = int(basis[1])
         fast = re.search(r"C7 fast \S+ images (\d+)", text)
@@ -552,20 +552,34 @@ def print_symmetry_estimate(nk: int, nc: int, nv: int, model: HamiltonianInfo, p
             print(f"  Block matrices on the busiest rank: {human_bytes(max(matrices))}, "
                   f"{fallback} LAPACK blocks on rank zero")
             print(f"  Largest additional distributed eigenvector matrix per rank: {human_bytes(largest_z)}")
+            # One rank projects each star pair and sends the values to the
+            # ranks holding them, in rounds of about 128 MiB each way.
+            exchange = 2 * min(max(matrices), 2**27)
+            print(f"  Patch exchange send and receive buffers per rank, about: {human_bytes(exchange)}")
             print("  ScaLAPACK and ELPA internal workspaces are excluded.")
         elif ranks > 1:
             print("  A C10 report is needed for the distributed allocation and rank-zero fallback counts.")
         if fallback and (ranks == 1 or report):
             print(f"  Largest single-block {driver} workspace (full vectors, LAPACK minima): {human_bytes(largest_work)}")
-        if seeds:
-            print(f"  Seed sewing matrices on rank zero: {human_bytes(16 * nb**2 * seeds * ng)}")
-        # In a star of size r, sum(d*m_star) = r*nt. Every partner has r*nt entries.
+        # Each star keeps the sewing of its coset representatives, and of
+        # time reversal, at its own points: at most two nb x nb matrices per k.
         location = "per rank" if distributed else "on rank zero"
-        if partner_entries:
-            print(f"  Sparse partner columns {location}: {human_bytes(16 * partner_entries)}")
+        print(f"  Star sewing matrices {location}, upper bound: {human_bytes(16 * nb**2 * nk * 2)}")
+        # Only the seed point of each star is stored. In a spatial star of
+        # size r, sum(d*m_star) = r*nt, so the seeds take at most nt^2 per k.
+        if partner_entries is not None:
+            print(f"  Seed partner columns {location}: {human_bytes(16 * partner_entries)}")
         else:
-            star = (ng or 48) * (2 if tr or mode == "all" and not report else 1)
-            print(f"  Sparse partner columns, upper bound: {human_bytes(16 * nt**2 * nk * min(nk, star))}")
+            print(f"  Seed partner columns, upper bound: {human_bytes(16 * nt**2 * nk)}")
+        # A thread projects one pair of stars. It holds one kernel block, the
+        # sums over the right star of every irrep (sum_j (nt d_j)^2 = |G| nt^2
+        # for stars without little group, twice that when time reversal pairs
+        # stars), one patch with its time-reversed partner and lifted columns.
+        group = ng or 48
+        dmax = max((d for d, _, m in blocks if m), default=3) if report else 3
+        pairs = 2 if tr or mode == "all" and not report else 1
+        work = 16 * nt**2 * (1 + pairs * group + 4 * pairs * dmax**2 + 4 * dmax)
+        print(f"  Projection work per OpenMP thread, upper bound: {human_bytes(work)}")
     # Raw and projected matrices are complex doubles. The image count can grow under closure.
     fields = 5 if position else 2
     projection = 16 * fields * n**2 * (model.nvec + nr)

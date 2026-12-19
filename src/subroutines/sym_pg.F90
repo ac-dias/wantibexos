@@ -2,11 +2,10 @@ module sym_pg
 	use input_variables, only: nc,nv,outputfolder,tmcoef,cpol,dtfull,bseff,bse_nstates,bsewf,excwf0,excwff
 	use sym_model, only: sym_state,sym_fail,sym_note
 	use sym_ipa, only: bands
-	use sym_blocks, only: kernel_view,pg_star,pg_basis,pg_build
+	use sym_blocks, only: kernel_view,pg_star,pg_basis,pg_build,lift_vector,project_star
 	use sym_dist, only: process_grid,pg_block,layout_blocks,solve_block,project_amplitudes,block_column,close_grid
 #ifdef MPI
 	use mpi
-	use sym_blocks, only: share_stars
 	use bse_formfactor, only: ff_share_kernel
 #endif
 	use bse_formfactor, only: ff_data
@@ -21,13 +20,12 @@ module sym_pg
 		complex(8),allocatable :: amp(:,:,:) ! Cartesian direction, partner, retained level
 	end type
 contains
-	subroutine pg_solve(s,b,view,rmn,ff,seed_d,tr_d,dip,m,take,node,nodes)
+	subroutine pg_solve(s,b,view,rmn,ff,dip,m,take,node,nodes)
 		type(sym_state),intent(in) :: s
 		type(bands),intent(inout) :: b
 		type(kernel_view),intent(in) :: view
 		type(rmn_data),intent(in) :: rmn
 		type(ff_data),intent(inout) :: ff
-		complex(8),allocatable,intent(inout) :: seed_d(:,:,:,:),tr_d(:,:,:)
 		complex(8),allocatable,intent(in) :: dip(:,:,:)
 		integer,intent(in) :: m(:),node,nodes
 		logical,intent(in) :: take(:)
@@ -47,14 +45,8 @@ contains
 		if (bsewf.and.excwff>nstates) call sym_fail(trim(mode)//': EXC_WF_F exceeds the merged BSE_NSTATES count')
 		t0=omp_get_wtime()
 		call layout_blocks(s,m,node,nodes,g,blocks)
-		if (node==0) then
-			call pg_basis(s,b,seed_d,tr_d,m,stars)
-			deallocate(seed_d)
-		end if
-		deallocate(tr_d)
 #ifdef MPI
 		if (g%active) then
-			call share_stars(s,b,stars,node)
 			if (node/=0) allocate(b%st(4,b%nt*b%nk))
 			call MPI_Bcast(b%st,size(b%st),MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
 			if (bseff) call ff_share_kernel(ff,b%nt*b%nk,node)
@@ -63,6 +55,9 @@ contains
 			return
 		end if
 #endif
+		! With a distributed grid every rank builds and broadcasts its own
+		! stars. Otherwise rank 0 alone continues.
+		call pg_basis(s,b,m,stars,node,nodes,g%active)
 		t1=omp_get_wtime()
 		call pg_build(s,b,view,rmn,ff,stars,m,blocks,g)
 		t2=omp_get_wtime()
@@ -84,7 +79,7 @@ contains
 			if (.not.take(j)) cycle
 			if (node/=0.and..not.blocks(owner)%distributed) cycle
 			allocate(proj(m(j),3,d))
-			if (node==0) call project_dipoles(stars,j,d,dip,proj)
+			if (node==0) call project_dipoles(s,stars,j,d,dip,proj)
 			call project_amplitudes(g,blocks(owner),owner/=j,proj,optical(j)%amp)
 			deallocate(proj)
 		end do
@@ -95,39 +90,43 @@ contains
 		call close_grid(g)
 	end subroutine
 
-	subroutine project_dipoles(stars,j,d,dip,out)
+	subroutine project_dipoles(s,stars,j,d,dip,out)
+		! The dipoles are summed over each star with the adjoint of the lift,
+		! so the transition basis is never formed at every k.
+		type(sym_state),intent(in) :: s
 		type(pg_star),intent(in) :: stars(:)
 		integer,intent(in) :: j,d
 		complex(8),intent(in) :: dip(:,:,:)
 		complex(8),intent(out) :: out(:,:,:)
-		integer :: a,r,i
+		integer :: a
 		out=0
+		!$omp parallel do schedule(dynamic)
 		do a=1,size(stars)
 			associate(v=>stars(a)%basis(j))
-			if (v%last<v%first) cycle
-			do i=1,d
-				do r=1,size(stars(a)%k)
-					out(v%first:v%last,:,i)=out(v%first:v%last,:,i)+ &
-						matmul(conjg(transpose(v%e(:,:,i,r))),dip(:,:,stars(a)%k(r)))
-				end do
-			end do
+			if (v%last>=v%first) call project_star(s,stars(a),j,dip,out(v%first:v%last,:,:))
 			end associate
 		end do
+		!$omp end parallel do
 	end subroutine
 
-	subroutine expand_partner(stars,j,i,x,psi)
+	subroutine expand_partner(s,stars,j,i,x,psi)
+		type(sym_state),intent(in) :: s
 		type(pg_star),intent(in) :: stars(:)
 		integer,intent(in) :: j,i
 		complex,intent(in) :: x(:)
 		complex,intent(out) :: psi(:,:)
+		complex(8),allocatable :: w(:,:)
 		integer :: a,r
 		psi=0
 		do a=1,size(stars)
 			associate(v=>stars(a)%basis(j))
 			if (v%last<v%first) cycle
+			allocate(w(size(psi,1),size(stars(a)%k)))
+			call lift_vector(s,stars(a),j,i,cmplx(x(v%first:v%last),kind=8),w)
 			do r=1,size(stars(a)%k)
-				psi(:,stars(a)%k(r))=cmplx(matmul(v%e(:,:,i,r),x(v%first:v%last)))
+				psi(:,stars(a)%k(r))=cmplx(w(:,r))
 			end do
+			deallocate(w)
 			end associate
 		end do
 		if (abs(sum(abs(psi)**2)-1)>1.e-3) call sym_fail('PG: unnormalized exciton wavefunction')
@@ -242,7 +241,7 @@ contains
 				if (state>nstates) cycle
 				call write_bse_row(energy,act,cpol)
 				if (allocated(psi).and.state>=excwf0.and.state<=excwff) then
-					call expand_partner(stars,j,i,x,psi)
+					call expand_partner(s,stars,j,i,x,psi)
 					call write_exciton(b%k,b%occ,stt,energy,state,psi,b%v)
 				end if
 				state=state+1

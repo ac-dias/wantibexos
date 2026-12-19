@@ -4,7 +4,7 @@ module sym_lapack
 	use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 	implicit none
 	private
-	public :: pg_eigensystem,real_eigensystem
+	public :: pg_eigensystem,real_eigensystem,projector_range,real_projector_range
 contains
 	subroutine pg_eigensystem(algo,a,nev,vectors,e)
 		! Work and (for the range solvers) Z exist only for this irrep.
@@ -171,5 +171,133 @@ contains
 			write(msg,'(3a,i0,a,i0)') 'ALL: ','ssy'//algo(4:),' block size ',n,' INFO=',info
 			call sym_fail(msg)
 		end subroutine
+	end subroutine
+
+	subroutine projector_range(a,rank,q,res)
+		! Orthonormal basis of the range of a Hermitian projector of known rank.
+		! A pivoted Cholesky factorization costs O(n^2 rank), against O(n^3)
+		! with a large constant for an SVD. Since A = Q Q^+, the leading rank
+		! columns of P U^+ are already nearly orthonormal. Subspace iteration
+		! then removes the noise that imperfect sewing leaves in A.
+		complex(8),intent(in) :: a(:,:)
+		integer,intent(in) :: rank
+		complex(8),allocatable,intent(out) :: q(:,:)
+		real(8),intent(out) :: res
+		complex(8),allocatable :: c(:,:),y(:,:),y1(:),x1(:)
+		real(8),allocatable :: work(:)
+		integer,allocatable :: piv(:)
+		integer :: n,j,k,rk,info,it
+		real(8) :: last
+		n=size(a,1)
+		allocate(q(n,rank))
+		res=0
+		if (rank==0) return
+		allocate(c(n,n),piv(n),work(2*n))
+		c=a
+		call zpstrf('U',n,c,n,piv,rk,-1.d0,work,info)
+		if (info<0) call sym_fail('PG: ZPSTRF argument error')
+		if (rk<rank) call sym_fail('PG: rank-deficient little-group projector')
+		q=0
+		do j=1,rank
+			do k=j,n
+				q(piv(k),j)=conjg(c(j,k))
+			end do
+		end do
+		deallocate(c,work)
+		allocate(y(n,rank))
+		last=huge(last)
+		do it=1,4
+			call orthonormalize(q)
+			call zgemm('N','N',n,rank,n,(1.d0,0.d0),a,n,q,n,(0.d0,0.d0),y,n)
+			! Column by column: ifx keeps whole-array temporaries on the stack.
+			res=0
+			do j=1,rank
+				res=max(res,norm2(abs(y(:,j)-q(:,j))))
+			end do
+			if (.not.ieee_is_finite(res)) call sym_fail('PG: nonfinite little-group projector')
+			if (res<1.d-10.or.res>0.1d0*last.or.it==4) exit
+			last=res
+			q=y
+		end do
+		! The columns test the range. A fixed probe tests the complement:
+		! (A - Q Q^+) x vanishes for an exact projector.
+		allocate(y1(n),x1(n))
+		x1=[(cmplx(cos(1.3d0*j),sin(0.7d0*j),8),j=1,n)]
+		x1=x1/norm2(abs(x1))
+		y1=matmul(a,x1)-matmul(q,conjg(matmul(conjg(x1),q)))
+		res=max(res,norm2(abs(y1)))
+	end subroutine
+
+	subroutine orthonormalize(q)
+		complex(8),intent(inout) :: q(:,:)
+		complex(8),allocatable :: tau(:),work(:)
+		complex(8) :: wq(1)
+		integer :: n,r,lw,info
+		n=size(q,1)
+		r=size(q,2)
+		if (r==0) return
+		allocate(tau(r))
+		call zgeqrf(n,r,q,n,tau,wq,-1,info)
+		lw=max(n,int(real(wq(1))))
+		call zungqr(n,r,r,q,n,tau,wq,-1,info)
+		lw=max(lw,int(real(wq(1))))
+		allocate(work(lw))
+		call zgeqrf(n,r,q,n,tau,work,lw,info)
+		if (info/=0) call sym_fail('PG: ZGEQRF failed')
+		call zungqr(n,r,r,q,n,tau,work,lw,info)
+		if (info/=0) call sym_fail('PG: ZUNGQR failed')
+	end subroutine
+
+	subroutine real_projector_range(a,rank,q,res)
+		! Real counterpart of projector_range for a symmetric projector.
+		real(8),intent(in) :: a(:,:)
+		integer,intent(in) :: rank
+		real(8),allocatable,intent(out) :: q(:,:)
+		real(8),intent(out) :: res
+		real(8),allocatable :: c(:,:),y(:,:),work(:),tau(:),x1(:)
+		real(8) :: wq(1),last
+		integer,allocatable :: piv(:)
+		integer :: n,j,k,rk,info,it,lw
+		n=size(a,1)
+		allocate(q(n,rank))
+		res=0
+		if (rank==0) return
+		allocate(c(n,n),piv(n),work(2*n))
+		c=a
+		call dpstrf('U',n,c,n,piv,rk,-1.d0,work,info)
+		if (info<0) call sym_fail('ALL: DPSTRF argument error')
+		if (rk<rank) call sym_fail('ALL: rank-deficient time-reversal projector')
+		q=0
+		do j=1,rank
+			do k=j,n
+				q(piv(k),j)=c(j,k)
+			end do
+		end do
+		deallocate(c,work)
+		allocate(y(n,rank),tau(rank))
+		call dgeqrf(n,rank,q,n,tau,wq,-1,info)
+		lw=max(n,int(wq(1)))
+		call dorgqr(n,rank,rank,q,n,tau,wq,-1,info)
+		lw=max(lw,int(wq(1)))
+		allocate(work(lw))
+		last=huge(last)
+		do it=1,4
+			call dgeqrf(n,rank,q,n,tau,work,lw,info)
+			if (info/=0) call sym_fail('ALL: DGEQRF failed')
+			call dorgqr(n,rank,rank,q,n,tau,work,lw,info)
+			if (info/=0) call sym_fail('ALL: DORGQR failed')
+			call dgemm('N','N',n,rank,n,1.d0,a,n,q,n,0.d0,y,n)
+			res=0
+			do j=1,rank
+				res=max(res,norm2(y(:,j)-q(:,j)))
+			end do
+			if (.not.ieee_is_finite(res)) call sym_fail('ALL: nonfinite time-reversal projector')
+			if (res<1.d-10.or.res>0.1d0*last.or.it==4) exit
+			last=res
+			q=y
+		end do
+		x1=[(cos(1.3d0*j)+sin(0.7d0*j),j=1,n)]
+		x1=x1/norm2(x1)
+		res=max(res,norm2(matmul(a,x1)-matmul(q,matmul(x1,q))))
 	end subroutine
 end module sym_lapack

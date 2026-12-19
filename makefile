@@ -109,7 +109,7 @@ $(SYM_OBJ)/sym_model.o: $(addprefix $(SYM_OBJ)/,sym_spglib.o sym_orbitals.o sym_
 $(SYM_OBJ)/sym_ipa.o: $(SYM_OBJ)/sym_model.o
 $(SYM_OBJ)/sym_lapack.o: $(SYM_OBJ)/sym_model.o
 $(SYM_OBJ)/sym_dist.o: $(SYM_OBJ)/sym_lapack.o
-$(SYM_OBJ)/sym_time.o: $(SYM_OBJ)/sym_model.o
+$(SYM_OBJ)/sym_time.o: $(SYM_OBJ)/sym_model.o $(SYM_OBJ)/sym_lapack.o
 $(SYM_OBJ)/sym_blocks.o: $(SYM_OBJ)/sym_dist.o $(SYM_OBJ)/sym_time.o $(SYM_OBJ)/sym_ipa.o $(SYM_OBJ)/bse_fastkernel.o
 $(SYM_OBJ)/sym_pg.o: $(SYM_OBJ)/sym_blocks.o $(SYM_OBJ)/sym_lapack.o $(SYM_OBJ)/bse_tables.o
 $(SYM_OBJ)/sym_checks.o: $(SYM_OBJ)/sym_pg.o

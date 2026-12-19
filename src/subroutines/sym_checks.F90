@@ -6,7 +6,7 @@ module sym_checks
 	use sym_blocks, only: transition,kernel_block,kernel_view
 	use sym_pg, only: pg_solve
 	use sym_irreps, only: si_decompose,si_maxop
-	use sym_ipa, only: bands,irreducible_ipa,transform_states,optical
+	use sym_ipa, only: bands,irreducible_ipa,optical,sewing
 	use bse_formfactor, only: ff_data,ff_mesh_check,ff_overlap_check,ff_exchange_setup,ff_destroy
 	use bse_fastkernel, only: fk_setup,fk_active,fk_free
 	use bse_q_optics, only: rmn_data
@@ -20,6 +20,9 @@ module sym_checks
 	public :: sym_run
 	integer,parameter :: max_full=2048
 	real(8),parameter :: tol=1.d-4
+	! Largest fraction of the dipole weight outside the vector irreps that
+	! is treated as noise. Weights are quadratic in the covariance error.
+	real(8),parameter :: dark_tol=1.d-6
 contains
 	subroutine sym_run(standalone,node,nodes)
 		logical,intent(in) :: standalone
@@ -71,28 +74,6 @@ contains
 			call sym_open_log(6)
 			close(300)
 		end if
-	end subroutine
-
-	subroutine sewing(s,b,ig,k,kp,d,err,sk,uc,test)
-		type(sym_state),intent(in) :: s
-		type(bands),intent(in) :: b
-		integer,intent(in) :: ig,k,kp
-		complex(8),intent(out) :: d(b%nb,b%nb)
-		real(8),intent(inout) :: err
-		complex,intent(out) :: sk(w90basis,w90basis)
-		complex(8),intent(out) :: uc(w90basis,b%nb),test(b%nb,b%nb)
-		integer :: j
-		call overlap(w90basis,nvec,rvec,ovp,b%k(kp,1),b%k(kp,2),b%k(kp,3),sk)
-		call transform_states(s,b,ig,k,uc)
-		d=matmul(conjg(transpose(b%v(:,:,kp))),matmul(sk,uc))
-		if (.not.all(ieee_is_finite(abs(d)))) call sym_fail('C8: nonfinite sewing matrix')
-		d(:nv,nv+1:)=0
-		d(nv+1:,:nv)=0
-		test=matmul(conjg(transpose(d)),d)
-		do j=1,b%nb
-			test(j,j)=test(j,j)-1
-		end do
-		err=max(err,maxval(abs(test)))
 	end subroutine
 
 	subroutine kernel_setup(s,b,ff,pairs)
@@ -185,19 +166,19 @@ contains
 		integer :: i,k,l,ig,nk,nt,p,q,idx(b%nk),owner
 		integer,allocatable :: pairs(:,:)
 		real(8) :: err,unit,ddev,scale,delta,res,trres,absmax
-		complex(8) :: chi(s%n),cv,cc
-		complex(8),allocatable :: d(:,:,:),dip(:,:,:),left(:,:),right(:,:),h(:,:),hg(:,:),ref(:,:,:)
+		complex(8) :: chi(s%n),cv,cc,cw(3,s%n)
+		complex(8),allocatable :: d(:,:,:),dip(:,:,:),left(:,:),right(:,:),h(:,:),hg(:,:),ref(:,:,:),od(:,:)
 		character(512) :: line
 		logical :: full,solve
 		type(kernel_view) :: view
-		integer :: m(s%ir%nirr)
+		integer :: m(s%ir%nirr),a
 		logical :: take(s%ir%nirr)
-		complex(8),allocatable :: seed_d(:,:,:,:),uc(:,:),test(:,:)
+		real(8) :: wgt(s%ir%nirr),weight,outside
+		complex(8),allocatable :: uc(:,:),test(:,:)
 		nk=b%nk
 		nt=b%nt
 		full=bse_sym_check=='FULL'
 		solve=.not.standalone.and.bse_sym_check=='F'
-		if (solve.and.node==0) allocate(seed_d(b%nb,b%nb,s%n,size(s%seeds)))
 		! Keep the N x N overlap off the stack and reuse it for every sewing.
 		call view%init(b)
 		allocate(d(b%nb,b%nb,nk),uc(w90basis,b%nb),test(b%nb,b%nb))
@@ -207,10 +188,11 @@ contains
 		res=0
 		absmax=0
 		trres=0
+		cw=0
 		if (.not.standalone.and.node==0) then
 			call optical(b,rmn,dip)
 			call kernel_setup(s,b,ff,pairs)
-			allocate(left(nt,nt),right(nt,nt),h(nt,nt),hg(nt,nt))
+			allocate(left(nt,nt),right(nt,nt),h(nt,nt),hg(nt,nt),od(nt,3))
 			! Only FULL caches the entire matrix. Keep both triangles to test the actual kernel.
 			if (full) then
 				allocate(ref(nt,nt,nk*nk))
@@ -257,12 +239,16 @@ contains
 				call sym_fail(line)
 			end if
 			if (standalone) cycle
-			! Reuse C8 on the seed k points for the little groups and coset representatives.
-			if (solve.and.ig>0) seed_d(:,:,ig,:)=d(:,:,s%seeds)
 			if (ig>0) then
+				! The elementwise test compares each dipole with its image. The
+				! weights <d_a|O_g|d_a> give the projections on every irrep.
 				do k=1,nk
 					call transition(d(:,:,k),left)
-					ddev=max(ddev,maxval(abs(dip(:,:,idx(k))-matmul(matmul(left,dip(:,:,k)),transpose(s%ir%rot(:,:,ig))))))
+					od=matmul(left,dip(:,:,k))
+					ddev=max(ddev,maxval(abs(dip(:,:,idx(k))-matmul(od,transpose(s%ir%rot(:,:,ig))))))
+					do a=1,3
+						cw(a,ig)=cw(a,ig)+dot_product(dip(:,a,idx(k)),od(:,a))
+					end do
 				end do
 			end if
 			do i=1,size(pairs,2)
@@ -311,18 +297,36 @@ contains
 					s%tr=.false.
 				end if
 			end if
+			! The elementwise error grows with the number of bands and is
+			! only reported. Decisions use the weight in each irrep.
 			ddev=ddev/max(1.d-12,maxval(abs(dip)))
 			write(line,'(a,es12.4)') 'C9 optical relative ',ddev
 			call sym_note(line)
-			if (ddev>tol.or.s%bad_position) then
-				call sym_note('C9 warning: optical covariance or raw position data failed')
-				if (bse_sym_irreps=='BRIGHT'.or.bse_sym_strict) call sym_fail('C9: BRIGHT requires covariant dipoles')
+			weight=sum(abs(dip)**2)
+			do i=1,s%ir%nirr
+				wgt(i)=0
+				do a=1,3
+					wgt(i)=wgt(i)+real(sum(conjg(s%ir%chi(:s%n,i))*cw(a,:)),8)
+				end do
+				wgt(i)=wgt(i)*s%ir%dim(i)/(dble(s%n)*max(weight,tiny(weight)))
+				write(line,'(3a,es12.4)') 'C9 weight ',trim(s%ir%label(i)),' ',wgt(i)
+				call sym_note(line)
+			end do
+			outside=sum(max(0.d0,wgt),mask=s%ir%nvec(:s%ir%nirr)==0)
+			write(line,'(2(a,es12.4))') 'C9 dipole weight outside the vector irreps ',outside, &
+				' closure ',abs(sum(wgt)-1)
+			call sym_note(line)
+			if (weight>0.and.abs(sum(wgt)-1)>1.d-3) call sym_fail('C9: dipole weights do not add up')
+			if (outside>dark_tol.or.s%bad_position) then
+				call sym_note('C9 warning: dipoles outside the vector irreps or raw position data failed')
+				if (bse_sym_strict) call sym_fail('C9: dipoles are not covariant')
 			end if
+			call prediction(s,chi,nt*nk,m,take,wgt)
+		else if (node==0) then
+			call prediction(s,chi,nt*nk,m,take)
 		end if
-		if (node==0) call prediction(s,chi,nt*nk,m,take)
 		if (solve) then
-			! With T, the last operation checked (ig=0) leaves D_Theta(k) in d.
-			if (node==0) deallocate(left,right,h,hg,pairs)
+			if (node==0) deallocate(left,right,h,hg,od,pairs)
 			deallocate(uc,test)
 #ifdef MPI
 			! C7T can change the choice of spatial or grey stars after
@@ -331,15 +335,17 @@ contains
 			call MPI_Bcast(m,size(m),MPI_INTEGER,0,MPI_COMM_WORLD,ierr)
 			call MPI_Bcast(take,size(take),MPI_LOGICAL,0,MPI_COMM_WORLD,ierr)
 #endif
-			call pg_solve(s,b,view,rmn,ff,seed_d,d,dip,m,take,node,nodes)
+			deallocate(d)
+			call pg_solve(s,b,view,rmn,ff,dip,m,take,node,nodes)
 		end if
 		if (.not.standalone.and.bseff) call ff_destroy(ff)
 	end subroutine
 
-	subroutine prediction(s,chi,n,m,take)
+	subroutine prediction(s,chi,n,m,take,wgt)
 		type(sym_state),intent(in) :: s
 		complex(8),intent(in) :: chi(:)
 		integer,intent(in) :: n
+		real(8),optional,intent(in) :: wgt(:)
 		integer :: i,j,total,p,even
 		integer,intent(out) :: m(:)
 		real(8) :: dev,mem,cost
@@ -354,6 +360,17 @@ contains
 			take=.true.
 		case ('BRIGHT')
 			take=s%ir%nvec(:size(m))>0
+			! Dipoles that are not exactly covariant give weight to other
+			! irreps. Solve the heaviest of those until the omitted weight
+			! is within the tolerance of the C9 warning.
+			if (present(wgt)) then
+				do while (sum(max(0.d0,wgt(:size(m))),mask=.not.take.and.m>0)>dark_tol)
+					i=maxloc(wgt(:size(m)),mask=.not.take.and.m>0,dim=1)
+					take(i)=.true.
+					write(line,'(3a,es12.4)') 'C9 BRIGHT adds ',trim(s%ir%label(i)),' dipole weight ',wgt(i)
+					call sym_note(line)
+				end do
+			end if
 		case default
 			list=trim(bse_sym_irreps)//','
 			do while (len_trim(list)>0)
@@ -367,6 +384,11 @@ contains
 				take(j)=.true.
 			end do
 		end select
+		if (present(wgt).and..not.all(take)) then
+			write(line,'(a,es12.4)') 'C9 omitted irreps carry dipole weight ', &
+				sum(max(0.d0,wgt(:size(m))),mask=.not.take)
+			call sym_note(line)
+		end if
 		write(line,'(a,i0,a,i0,a,l1)') 'C10 classes ',s%ir%ncls,' sum(d*n) = N = ',total,' time reversal ',s%tr
 		call sym_note(line)
 		call sym_note('C10 irrep   dim  FS   multiplicity  vector copies  bright  selected')

@@ -893,8 +893,10 @@ blocks at those pairs. `FULL` checks both triangles of the entire matrix and acc
 
 Each star is the set of distinct points reached from one representative k. At that representative, the
 sewing matrices give the action on electron–hole pairs. For an irrep of dimension `d`, the code uses all
-`d` projector columns. An SVD at the representative finds the independent copies, and the space-group
-operations generate their partner rows on the star. Each basis column is stored only on its star.
+`d` projector columns. Only the little group of the representative is needed: a pivoted Cholesky
+factorization of that projector gives the independent copies (no factorization when the little group
+is trivial). The coset representatives carry them to the other points of the star when needed, so
+the basis is stored only at the representative, about $n_t^2$ numbers per k point.
 
 The kernel uses one row of k points per star. OpenMP assigns each pair of stars to one thread, keeping
 all band pairs for a given pair of k points together. The code accumulates each irrep matrix directly and
@@ -908,6 +910,7 @@ grey stars, how many join two spatial stars and the largest error in the time-re
 * For a real irrep (Frobenius–Schur indicator $+1$), a pair of stars gives the sum and the imaginary
   difference of time-reversed columns, each normalized by $\sqrt{2}$. Within a self-conjugate star the
   code factors the time-reversal sewing on the copies as $E^\dagger\Theta E=WW^T$ and uses $EW$.
+  Covariance makes every point of the star give the same sewing, so it is formed at the representative.
   The matrix is real symmetric. The four `BSE_ALGO` choices above select `ssyev`, `ssyevd`,
   `ssyevr` and `ssyevx` respectively.
 * For conjugate irreps (indicator 0), only one complex matrix is built and solved. Its conjugate
@@ -926,13 +929,16 @@ numbers. The full matrix stores 1,679,616 complex numbers (12.81 MiB).
 | `PG` | 64 | 11,709 of 20,736 | 1.07 MiB, complex |
 | `ALL` | 37 | 6,615 of 11,988 | 0.534 MiB, real |
 
-The log gives the matrix storage separately from the sparse basis and fast vertex table.
+The log gives the matrix storage separately from the seed basis and fast vertex table. The line
+`seed entries per rank` compares the stored representatives with the columns of the full stars.
 The solver allocates workspace for one block at a time.
 
 #### MPI distribution of the space-group blocks
 
-The ranks share the irreducible IPA and sewing calculations. Rank zero constructs the sparse star
-basis once so that all ranks use the same phases and partner ordering. The independent matrices
+The ranks share the irreducible IPA and sewing calculations. When any block is distributed, the
+stars are divided among the ranks by estimated cost. Each star is built once by its owner, which
+broadcasts the representative columns and sewing matrices, so all ranks use the same phases and
+partner ordering. Otherwise rank zero builds every star. The independent matrices
 share one BLACS grid with 64×64 tiles. Each matrix has its own block-cyclic layout. If any process
 would have zero rows or columns, rank zero builds and solves that block with LAPACK. For example,
 a 2×2 grid distributes orders above 64. Smaller blocks can coexist with distributed blocks.
@@ -945,12 +951,21 @@ a 2×2 grid distributes orders above 64. Smaller blocks can coexist with distrib
   for a complete spectrum, its trace. Small blocks use `cheevr` or `ssyevr` on rank zero.
   `log_bse_optics.dat` records the driver, order and retained levels of every independent block.
 
-Each rank evaluates the seed rows and columns needed by its local tiles. Keeping each star's
-copies together limits repeated work. ScaLAPACK reads the upper triangle. ELPA needs both triangles,
-so the owner of a lower tile computes the adjoint of the corresponding upper projection. The matrices
-stay distributed throughout the build and solve. The log gives the distinct k pairs, the sum of
-evaluations across ranks and the largest count on any one rank. With `BSE_FF`, workers receive the
-direct form factors and, when enabled, the contracted exchange vectors.
+Each pair of stars that shares an irrep is projected by one rank, chosen by its number of kernel
+blocks (longest first). That rank evaluates the seed rows against the whole right star once and
+projects them on every irrep. It then sends each element to the rank whose tile holds it. Both sides
+derive the order of the elements from the pair list, so only the values travel (`MPI_Alltoallv`).
+Exchange rounds keep each rank's sent and received values near 128 MiB. A round grows (up to 1 GiB)
+when that leaves fewer than eight star pairs per OpenMP thread. ScaLAPACK reads the upper triangle. ELPA needs both triangles,
+so the projecting rank also sends the adjoint of each off-diagonal patch. Without `BSE_FF`, each
+rank's vertex table holds only the k pairs it projects. That is about $1/P$ of the needed pairs on $P$
+ranks; on one rank it is about half of the seed rows against every k. The matrices stay distributed
+throughout the build and solve.
+
+The log gives the star pairs, the exchange rounds and the most data a rank sends or receives in one
+round. It also gives the distinct k pairs, their sum across ranks (equal to the distinct count) and
+the most on any one rank. With `BSE_FF`, workers receive the direct form factors and, when enabled,
+the contracted exchange vectors.
 
 The ranks contract their local eigenvector entries with the projected dipoles and sum the three
 complex amplitudes per partner on rank zero. Only `BSE_WF` collects eigenvector columns, one
@@ -964,6 +979,8 @@ requested level at a time. Rank zero merges the levels and writes the same table
   irrep, dimension and the sums of the xx, yy and zz strengths over its partners. The sums are independent
   of the choice of partner basis. Distinct irreps may have the same energy.
 * `BSE_SYM_IRREPS= BRIGHT` computes eigenvectors only for irreps in the Cartesian vector representation.
+  If the other irreps together hold more than $10^{-6}$ of the dipole weight (C9), it also selects the
+  heaviest of them until the weight left out is at most $10^{-6}$.
   An explicit list selects the named irreps. In both cases the other blocks supply eigenvalues with zero
   strength, preserving the state count and the broadening for that count. Omitting a bright irrep removes
   its optical contribution. `BSE_WF= T` requires all requested states to belong to selected blocks.
@@ -1059,8 +1076,13 @@ It can remove small physical terms. The log gives the maximum change to each mat
 * **C6–C9** check the kernel rules, exchange stars, band windows, sewing unitarity and optical covariance.
   A cut multiplet produces lists of safe valence and conduction counts. Degeneracy across the gap rejects the mesh.
   C7 reports the maximum absolute error and the maximum elementwise error divided by `1 + abs(H)`, with a
-  relative limit of `1e-4`. Failed time reversal falls back to `PG` unless strict. Failed optical covariance
-  warns and rules out `BRIGHT`.
+  relative limit of `1e-4`. Failed time reversal falls back to `PG` unless strict. C9 reports the
+  elementwise dipole error, which grows with the number of bands, and the projection of the dipoles on
+  every irrep, $w_\Gamma=\sum_a\langle d_a|P_\Gamma|d_a\rangle/\sum_a\langle d_a|d_a\rangle$. A weight
+  above $10^{-6}$ outside the vector irreps, or position data that failed C4, gives a warning (an error
+  with `BSE_SYM_STRICT= T`). `BRIGHT` then also solves the heaviest of those irreps until at most
+  $10^{-6}$ is left out, and the log gives the weight of the irreps left out. With all irreps solved, the summed strengths of each irrep
+  equal $w_\Gamma$ times the total.
 * **C10** gives the multiplicity of each irrep, dimension, Frobenius–Schur indicator, vector content, parity
   counts and projected block storage and work. The sum of dimension times multiplicity must equal the number
   of transitions. `python3 utils/bse_memory_estimate.py input.dat --symmetry-log out/log_bse_optics.dat`

@@ -11,11 +11,12 @@ module sym_dist
 #endif
 	implicit none
 	private
-	public :: process_grid,pg_block,layout_blocks,close_grid,solve_block,project_amplitudes,block_column
+	public :: process_grid,pg_block,layout_blocks,close_grid,solve_block,project_amplitudes,block_column,element_rank,tile
 	integer,parameter :: tile=64
 	type process_grid
 		integer :: rank=0,ctxt=-1,nprow=1,npcol=1,myrow=0,mycol=0
 		logical :: active=.false.
+		integer,allocatable :: pnum(:,:) ! rank of each process row and column
 	end type
 	type pg_block
 		integer :: owner,peer,n,nr,nc,nev=0,stage=0,desc(9)
@@ -48,6 +49,16 @@ contains
 			call blacs_get(-1,0,g%ctxt)
 			call blacs_gridinit(g%ctxt,'R',g%nprow,g%npcol)
 			call blacs_gridinfo(g%ctxt,g%nprow,g%npcol,g%myrow,g%mycol)
+			allocate(g%pnum(0:g%nprow-1,0:g%npcol-1))
+			block
+				integer :: coords(2,nodes),k
+				call MPI_Allgather([g%myrow,g%mycol],2,MPI_INTEGER,coords,2,MPI_INTEGER,MPI_COMM_WORLD,ierr)
+				g%pnum=-1
+				do k=1,nodes
+					g%pnum(coords(1,k),coords(2,k))=k-1
+				end do
+				if (any(g%pnum<0)) call sym_fail('BLACS grid does not cover the MPI ranks')
+			end block
 		end if
 #endif
 		allocate(blocks(size(m)))
@@ -109,6 +120,16 @@ contains
 		end if
 #endif
 	end subroutine
+
+	pure integer function element_rank(g,z,i,j)
+		! The rank holding global element (i,j) of a block: block cyclic with
+		! source process (0,0), or rank 0 for a block that is not distributed.
+		type(process_grid),intent(in) :: g
+		type(pg_block),intent(in) :: z
+		integer,intent(in) :: i,j
+		element_rank=0
+		if (z%distributed) element_rank=g%pnum(mod((i-1)/tile,g%nprow),mod((j-1)/tile,g%npcol))
+	end function
 
 	subroutine close_grid(g)
 		type(process_grid),intent(in) :: g

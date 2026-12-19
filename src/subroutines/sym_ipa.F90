@@ -13,7 +13,7 @@ module sym_ipa
 #endif
 	implicit none
 	private
-	public :: bands,irreducible_ipa,optical,transform_states
+	public :: bands,irreducible_ipa,optical,transform_states,sewing
 	type bands
 		integer :: nk,nb,nt,nrep,nlocal
 		real :: egap
@@ -204,6 +204,30 @@ contains
 				b%nb,cmplx(b%v(:,:,k),kind=8),uc)
 			end associate
 		end if
+	end subroutine
+
+	subroutine sewing(s,b,ig,k,kp,d,err,sk,uc,test)
+		! D = c(kp)^+ S(kp) U_g c(k) on the band window. The valence and
+		! conduction blocks are kept apart, as on transitions.
+		type(sym_state),intent(in) :: s
+		type(bands),intent(in) :: b
+		integer,intent(in) :: ig,k,kp
+		complex(8),intent(out) :: d(b%nb,b%nb)
+		real(8),intent(inout) :: err
+		complex,intent(out) :: sk(w90basis,w90basis)
+		complex(8),intent(out) :: uc(w90basis,b%nb),test(b%nb,b%nb)
+		integer :: j
+		call overlap(w90basis,nvec,rvec,ovp,b%k(kp,1),b%k(kp,2),b%k(kp,3),sk)
+		call transform_states(s,b,ig,k,uc)
+		d=matmul(conjg(transpose(b%v(:,:,kp))),matmul(sk,uc))
+		if (.not.all(ieee_is_finite(abs(d)))) call sym_fail('C8: nonfinite sewing matrix')
+		d(:nv,nv+1:)=0
+		d(nv+1:,:nv)=0
+		test=matmul(conjg(transpose(d)),d)
+		do j=1,b%nb
+			test(j,j)=test(j,j)-1
+		end do
+		err=max(err,maxval(abs(test)))
 	end subroutine
 
 	subroutine fill_stars(s,b,reps,ntr)
