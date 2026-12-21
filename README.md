@@ -1370,6 +1370,20 @@ bilayer at 100 eV), so delete them after the run. The run reads the file of each
 U(G,T) of the transitions of that Q (`ff_exchange_setup_q`; it stops if the file is not for that Q) and the matrix
 elements add `ff_exchange_element`. The finite-temperature q path does not apply `BSE_FF_EXCHANGE`.
 
+*Density matrix elements of the excitons at Q (`BSE_WF= T` with `BSE_FF_EXCHANGE= T` on the q path, zero temperature).* For
+the states `EXC_WF_I` .. `EXC_WF_F` the run writes `<OUTPUT>exc_dens_q<8-digit index of Q>.dat` with the amplitude
+`rho_lambda(Q+G) = sum_T A_T^* <c k+Q| exp(i(Q+G).r) |v k>` (A the eigenvector of the BSE Hamiltonian over the transitions
+T = (v,c,k), the matrix elements the ones of the exchange term, `ff_exciton_density`): one row per state with its energy,
+`|rho(Q)|^2/N_k` (G=0, the strength with which a probe of momentum Q, as in electron energy loss or inelastic X-ray
+scattering, creates the exciton: a longitudinal quantity, not the transverse optical absorption), and the expectation values
+of the exchange term, `spinf v(Q) |rho(Q)|^2` (G=0) and `spinf sum_G v(Q+G) |rho(Q+G)|^2` (all G of the file, `BSE_FF_ECUT`).
+The first line gives Q (Cartesian), the second N_k, the number of exchange vectors and the index of G=0. At Q=0 the file has no
+G=0 vector and `|rho|^2` is written as 0. For Q -> 0, `|rho|^2/|Q|^2` times N_k tends to the dipole strength of the Q=0 solver
+(`bse_oscf.dat`) for the longitudinal member of a doublet, the transverse one has none. `BSE_WF= T` also writes the
+`exc_wf_*`/`exc_den_*` files of the wavefunction output, and needs the full eigenvector solution of the Q (as it already did).
+`make test-bse-ff-exlay` compares the amplitudes with sums over R and G and the exchange expectation value with the exchange
+term of the same states.
+
 *Layer-resolved direct term of a bilayer (`TPV_LAYERS= 2`, `V2DTPV`, `BSE_FF`).* One slab of thickness d screens a
 pair of charges alike whether they sit on the same layer or on two, so for a bilayer the excitons made of the two layers
 (interlayer, charge-transfer) come out far too low: for AA' h-BN with d = 6.5 A the lowest Q=0 state is a singlet of

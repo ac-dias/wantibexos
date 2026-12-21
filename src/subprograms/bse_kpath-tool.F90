@@ -15,7 +15,7 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		bseffecut, sysdim, tpv_layers, tpv_layersep, tpv_thickness
 	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_center_setup
 	use bse_formfactor, only: ff_data, ff_read, ff_destroy, ff_setup_check, ff_mesh_check, ff_overlap_check, &
-		ff_exchange_setup_q, ff_adopt_exchange, ff_set_layers
+		ff_exchange_setup_q, ff_adopt_exchange, ff_set_layers, ff_exciton_density
 
 	implicit none
 
@@ -36,6 +36,10 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	type(ff_data) :: ffdat,ffq
 	character(len=8) :: qlabel
 	real :: ffspin,laysep
+	character(len=200) :: densfile
+	integer :: densunit,idens
+	complex,allocatable,dimension(:) :: rhodens
+	real :: dens0,kx0,kxall
 	double precision :: tq0,tq1,tq2,tq3,tq4
 	logical :: use_ff,ff_ok
 	character(len=256) :: ff_message
@@ -964,6 +968,33 @@ hbse(i2,j)= matrizelbsekq(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,rlat,
 			call write_exciton(kpt,nocpk,stt,W(i2),i2,hbse(:,i2),vector,wannier_centers,i,q,nocpq,vectorq)
       	
       		end do
+
+		! density matrix elements of these excitons at Q (BSE_FF_EXCHANGE, the transitions of the exchange term of this Q):
+		! <outputfolder>exc_dens_q<index of Q>.dat
+		if (use_ff .and. bseffexch .and. allocated(ffdat%u)) then
+			write(densfile,'(A,I8.8,A)') trim(outputfolder)//'exc_dens_q',i,'.dat'
+			open(newunit=densunit,file=trim(densfile),status='unknown')
+			write(densunit,'(A,3F12.6)') '# exciton momentum Q (Cartesian, 1/A)',q(2),q(3),q(4)
+			write(densunit,'(A,I0,A,I0,A,I0)') '# k points ',ngkpt,'  exchange vectors ',ffdat%ng,'  index of G=0: ',ffdat%ig0
+			write(densunit,'(A)') '# state  E(eV)  |rho(Q)|^2/Nk  <K^x>_G=0(eV)  <K^x>_all G(eV)'
+			allocate(rhodens(max(ffdat%ng,1)))
+			do idens=excwf0,excwff
+				call ff_exciton_density(ffdat,hbse(:,idens),rhodens)
+				dens0=0.0
+				kx0=0.0
+				if (ffdat%ig0 > 0) then
+					dens0=abs(rhodens(ffdat%ig0))**2/real(ngkpt)
+					kx0=ffdat%wx(ffdat%ig0)**2*abs(rhodens(ffdat%ig0))**2
+				end if
+				kxall=0.0
+				do i2=1,ffdat%ng
+					kxall=kxall+ffdat%wx(i2)**2*abs(rhodens(i2))**2
+				end do
+				write(densunit,'(I6,F14.6,3ES16.7)') idens,W(idens),dens0,kx0,kxall
+			end do
+			deallocate(rhodens)
+			close(densunit)
+		end if
 	
 	else
 	

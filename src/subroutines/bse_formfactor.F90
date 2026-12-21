@@ -50,6 +50,8 @@ module bse_formfactor
 		integer :: ng=0                           ! exchange: the G used,
 		real :: gmax=0.0                          ! the largest hbar^2 G^2/2m (eV),
 		complex,allocatable :: u(:,:)             ! (ng,dimbse) sqrt(spinf v(G)) rho(G)
+		real,allocatable :: wx(:)                 ! (ng) sqrt(spinf v(Q+G)): u = wx rho (q path, ff_exchange_setup_q)
+		integer :: ig0=0                          ! index of the vector Q+G with G = 0 among the ng (0: none, Q = 0)
 		integer :: nlay=1                         ! 2 (TPV_LAYERS): the direct term resolves the two layers (3: debug, W of 1 slab)
 		real(8) :: laysep=0.0d0                   ! distance of the two layers (A), from the orbital centres
 		real,allocatable :: wl1(:,:)              ! (norb,norb) weight of the orbital pair (m,n) on layer 1: (d(l_m,1)+d(l_n,1))/2
@@ -92,6 +94,7 @@ module bse_formfactor
 	public :: ff_direct_vertices_kql
 	public :: ff_layer_contract
 	public :: ff_exchange_element
+	public :: ff_exciton_density
 
 #ifdef MPI
 	public :: ff_share_kernel
@@ -257,7 +260,9 @@ subroutine ff_destroy(ff)
 	if (allocated(ff%f)) deallocate(ff%f)
 	if (allocated(ff%qkey)) deallocate(ff%qkey)
 	if (allocated(ff%u)) deallocate(ff%u)
+	if (allocated(ff%wx)) deallocate(ff%wx)
 	if (allocated(ff%wl1)) deallocate(ff%wl1)
+	ff%ig0=0
 	ff%nlay=1
 	ff%laysep=0.0d0
 	ff%direct=.false.
@@ -701,6 +706,9 @@ subroutine ff_adopt_exchange(ff,ffq)
 
 	if (allocated(ff%u)) deallocate(ff%u)
 	call move_alloc(ffq%u,ff%u)
+	if (allocated(ff%wx)) deallocate(ff%wx)
+	if (allocated(ffq%wx)) call move_alloc(ffq%wx,ff%wx)
+	ff%ig0=ffq%ig0
 	ff%ng=ffq%ng
 	ff%gmax=ffq%gmax
 	ff%exchange=.true.
@@ -780,6 +788,7 @@ subroutine ff_exchange_setup_q(ff,stt,vectorc,vectorv,kpts,rlat,ngrid,sysdim,spi
 	allocate(gsel(ff%nexc),wg(ff%nexc))
 	ng=0
 	ff%gmax=0.0
+	ff%ig0=0
 	do ig=1,ff%nexc
 		iq=ff%ndir+ig
 		g=ff%qc(1,iq)*b1+ff%qc(2,iq)*b2+ff%qc(3,iq)*b3
@@ -803,11 +812,17 @@ subroutine ff_exchange_setup_q(ff,stt,vectorc,vectorv,kpts,rlat,ngrid,sysdim,spi
 		ng=ng+1
 		gsel(ng)=iq
 		wg(ng)=real(sqrt(spinf*vg))
+		! the vector with G = 0 (Q+G = Q): the density matrix element of the exciton momentum Q itself
+		if (maxval(abs(ff%qc(:,iq)-qcr)) < 1.0d-6) ff%ig0=ng
 	end do
 	ff%ng=ng
 	if (allocated(ff%u)) deallocate(ff%u)
 	allocate(ff%u(max(ng,1),dimbse))
 	ff%u=cmplx(0.0,0.0)
+	if (allocated(ff%wx)) deallocate(ff%wx)
+	allocate(ff%wx(max(ng,1)))
+	ff%wx=1.0
+	if (ng > 0) ff%wx(1:ng)=wg(1:ng)
 	if (ng == 0) then
 		ok=.true.
 		return
@@ -999,6 +1014,32 @@ function ff_cross(a,b)
 	ff_cross=(/ a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3),a(1)*b(2)-a(2)*b(1) /)
 
 end function ff_cross
+
+
+subroutine ff_exciton_density(ff,wf,rho)
+
+	! Density matrix elements of one exciton of the q-path BSE, Q the exciton momentum (electron at k+Q, hole at k):
+	!
+	!   rho(G) = <lambda| sum_{vck} <c k+Q| exp(i(Q+G).r) |v k> c^+_{ck+Q} c_{vk} |0> = sum_T wf(T)^* <c k+Q| exp(i(Q+G).r) |v k>,
+	!
+	! T = (v,c,k) of the exchange setup of this Q (ff_exchange_setup_q, ff_adopt_exchange) and wf the eigenvector of the BSE
+	! Hamiltonian over the same T. rho(ff%ig0) is the strength with which a probe of momentum Q creates the exciton (G = 0,
+	! the optical limit is rho/|Q|); the other entries are the local-field components. With the weights of the exchange
+	! term, spinf v(Q+G) |rho(G)|^2 = |sum_T wf(T)^* U(G,T)|^2, summed over G, is the expectation value of the exchange term.
+
+	type(ff_data),intent(in) :: ff
+	complex,intent(in) :: wf(:)
+	complex,intent(out) :: rho(:)
+
+	integer :: ig
+
+	rho=cmplx(0.0,0.0)
+	if (.not. allocated(ff%u) .or. .not. allocated(ff%wx)) return
+	do ig=1,min(ff%ng,size(rho))
+		rho(ig)=dot_product(wf,ff%u(ig,:))/ff%wx(ig)
+	end do
+
+end subroutine ff_exciton_density
 
 
 complex function ff_exchange_element(ff,i,j)

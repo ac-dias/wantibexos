@@ -26,7 +26,7 @@ program test_bse_ff_exlay
 	use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
 	use bse_formfactor, only: ff_data, ff_read, ff_destroy, ff_set_layers, ff_direct_vertices_l, ff_direct_vertices_kq, &
 		ff_direct_vertices_kql, ff_direct_vertices, ff_layer_contract, ff_exchange_setup_q, ff_adopt_exchange, &
-		ff_exchange_element
+		ff_exchange_element, ff_exciton_density
 	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_layersep,tpv_cellavg
 	use dielectric_models, only: tpv_layer_g
 	implicit none
@@ -397,8 +397,9 @@ contains
 		complex(kind=8) :: b(norb,norb),rho(dimbse,nex)
 		real(kind=8) :: g(3),b1(3),b2(3),b3(3)
 		real(kind=8),parameter :: cic=-0.0904756d3,hb2m2=3.80998212d0
-		complex :: cc(norb),vv_(norb)
-		integer :: i1,i2
+		complex :: cc(norb),vv_(norb),aw(dimbse),rhoo(nex),wnt,kxa
+		real :: kxb
+		integer :: i1,i2,isel(nex),igs
 		spin=2.0
 		do i2=0,2
 			do i1=0,3
@@ -434,6 +435,7 @@ contains
 			vg=real(-2.0d0*cic*tz/(dble(nk)*dble(vcell)*g2))
 			if (vg <= 1.0e-12) cycle
 			ngsel=ngsel+1
+			isel(ngsel)=ig
 			do it=1,dimbse
 				ik=stt(4,it)
 				call fx_bsum(real(kpts(:,ik),8),ig,b)
@@ -453,6 +455,29 @@ contains
 				call check_cmplx(elem,wantk(i1,i2),max(abs(wantk(i1,i2)),1.0e-12),'exchange element, sum over G and R')
 			end do
 		end do
+		! density matrix elements of an exciton (a state over the two transitions): rho(G) = sum_T A(T)^* rho_T(G), against the
+		! sums over R and the transition densities of this routine; the vector with G = 0 is the first of the file
+		aw=(/cmplx(0.6,0.3),cmplx(-0.2,0.7071)/)
+		rhoo=cmplx(0.0,0.0)
+		call ff_exciton_density(fq,aw,rhoo)
+		call check_int(fq%ig0,1,'index of the G = 0 vector')
+		kxa=cmplx(0.0,0.0)
+		kxb=0.0
+		do igs=1,ngsel
+			wnt=cmplx(0.0,0.0)
+			do it=1,dimbse
+				wnt=wnt+conjg(aw(it))*cmplx(rho(it,isel(igs)))
+			end do
+			call check_cmplx(rhoo(igs),wnt,max(abs(wnt),1.0e-12),'exciton density element, sum over G and R')
+			kxb=kxb+fq%wx(igs)**2*abs(rhoo(igs))**2
+		end do
+		! the expectation value of the exchange term is sum_G spinf v(Q+G) |rho(G)|^2
+		do i1=1,dimbse
+			do i2=1,dimbse
+				kxa=kxa+conjg(aw(i1))*wantk(i1,i2)*aw(i2)
+			end do
+		end do
+		call check_cmplx(cmplx(kxb,0.0),kxa,abs(kxa),'exchange expectation value from the density elements')
 	end subroutine exchange_case
 
 	subroutine ff_setup_dummy(fq,qcartx)
