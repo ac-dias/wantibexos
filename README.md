@@ -24,7 +24,7 @@ export KMP_STACKSIZE=XXXmb, being XXX the amount of virtual RAM per thread, I su
 Bands, DOS, Boltzmann and Berry curvature under MPI
 ---------------------------------------------------
 
-`BANDS=`, `DOS=` (with `SPIN_TXT=`), `BOLTZ=`, `BERRY=` and `BERRY_BZ=` divide their k points between the MPI ranks; rank 0 writes the
+`BANDS=`, `DOS=` (with `SPIN_TXT=`), `BOLTZ=`, `BERRY=`, `BERRY_BZ=` and `OPT_BZ=` divide their k points between the MPI ranks; rank 0 writes the
 files. `EM_TENSOR=` has no loop worth sharing and runs on rank 0. `NTHREADS=` is the number of threads of each
 rank, so keep ranks times `NTHREADS` within the allocated cores, and let each rank use its cores (for example
 `I_MPI_PIN_DOMAIN=omp`).

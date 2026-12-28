@@ -1524,8 +1524,8 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A6,L1)") "CPOL= ",cpol
 	!write(unitout,"(A5,L1)") "PCE= ",pce
 	write(unitout,"(A11,L1)") "EM_TENSOR= ",emt
-	write(unitout,"(A)") "EF_MASS_ALGO= "//trim(efmassalgo)
-	write(unitout,"(A)") "PROJ_ALGO= "//trim(projalgo)
+
+
 	write(unitout,"(A10,L1)") "SPIN_TXT= ",spintxt
 	write(unitout,"(A7,L1)") "BOLTZ= ",boltz
 	write(unitout,"(A9,L1)") "GW_MESH= ",gwmesh
@@ -1553,6 +1553,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	!write(unitout,"(A8,F8.4)") "ENDOSF= ", edosf
 	write(unitout,"(A7,I0)") "NEDOS= ", int(numdos)
 	write(unitout,"(A7,F8.4)") "SIGMA= ", sme
+	write(unitout,"(A)") "PROJ_ALGO= "//trim(projalgo)	
 	write(unitout,*)
 	write(unitout,*) "BSE/OPTICAL PROPERTIES"
 	write(unitout,*)
@@ -1622,7 +1623,8 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,*)
 	write(unitout,*) "Effective Mass"
 	write(unitout,*)
-	write(unitout,"(A4,F8.4)") "dK= ",dk					
+	write(unitout,"(A4,F8.4)") "dK= ",dk	
+	write(unitout,"(A)") "EF_MASS_ALGO= "//trim(efmassalgo)					
 	write(unitout,*)
 	write(unitout,*) "OTHERS"
 	write(unitout,*)
@@ -1663,7 +1665,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A9,F8.4)") "SIGMA_GW= ", smegw	
 	write(unitout,"(A16,A5)") "COULOMB_POT_GW= ",coultypegw
 	write(unitout,"(A13,L1)") "SELF_X_ONLY= ",selfxonly
-	write(unitout,"(A9,F8.4)") "IFACTOR= ",ifactor					
+	!write(unitout,"(A9,F8.4)") "IFACTOR= ",ifactor					
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR GW COULOMB POTENTIALS"
 	write(unitout,*)

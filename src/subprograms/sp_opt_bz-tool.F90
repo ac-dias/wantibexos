@@ -8,11 +8,15 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 
 	use omp_lib
 	use hamiltonian_input_variables
+	use mpi_kdist
 	use input_variables, only: bsecenterfile
 	use bse_q_optics, only: rmn_data, rmn_center_setup, rmn_destroy, rmn_dfts_dipoles, &
 		rmn_apply_q0_optical_correction
 
 	implicit none
+
+	integer :: kfirst,klast
+	logical :: root
 
 	real,parameter:: pi=acos(-1.)
 
@@ -92,7 +96,9 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
     	!if (erro/=0) stop "Erro na abertura do arquivo de entrada ambiente dieletrico"
 
 
-	!OUTPUT
+	!OUTPUT: rank 0 only
+	root = kdist_root()
+	if (root) then
 	OPEN(UNIT=301, FILE=trim(outputfolder)//"bz_act_x.dat",STATUS='unknown', IOSTAT=erro)
     	if (erro/=0) stop "Error opening bz_act_x output file"
 	OPEN(UNIT=302, FILE= trim(outputfolder)//"bz_act_y.dat",STATUS='unknown', IOSTAT=erro)
@@ -106,10 +112,8 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	OPEN(UNIT=306, FILE=trim(outputfolder)//"dichroism_cp.dat",STATUS='unknown', IOSTAT=erro)
     	if (erro/=0) stop "Error opening dichroism output file"
 	OPEN(UNIT=307, FILE=trim(outputfolder)//"dichroism_xy.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening dichroism output file"    	
-
-
-
+    	if (erro/=0) stop "Error opening dichroism output file"
+	end if
 
 	call OMP_SET_NUM_THREADS(nthreads)
 
@@ -117,6 +121,7 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 
 	!inicio leitura parametros
 
+	if (root) then
 	select case (dft)
 	
 	case ("S")
@@ -132,6 +137,8 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	ovp = 0.0
 
 	end select
+	end if
+	call bcast_hamil()
 	
 	!ediel(2) = edielh
 
@@ -182,8 +189,11 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	allocate(nocpk(ngkpt))
 
 
+	! each rank diagonalizes and sums only its k points; output is added up at the end
+	call kdist_range(ngkpt,kfirst,klast)
+
 	!$omp parallel do default(shared) private(i,j,l,h,eaux,vaux)
-	do i=1,ngkpt
+	do i=kfirst,klast
 
 #ifdef MKL
 		call MKL_SET_NUM_THREADS(1)
@@ -253,7 +263,7 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 
 	allocate (stto(ngkpt,nc*nv,3))
 
-do i=1,ngkpt
+do i=kfirst,klast
 
 	counter=1
 	
@@ -324,7 +334,7 @@ end do
 	! (Ec-Ev)/(Ec-Ev+scs), and for DFT=S the -(Ec+Ev)/2 dS/dk term would change.
 
 	!$omp parallel do default(shared) private(j,hxsp,hysp,hzsp,rmn_ok,rmn_message)
-	do j=1,ngkpt
+	do j=kfirst,klast
 
 	!auxx = 0.0
 	!auxy = 0.0
@@ -404,7 +414,10 @@ end do
 		! $omp end ordered
 	end do
 	!$omp end parallel do
+
+	call kdist_sum_r(output,size(output))
 	
+	if (root) then
 	write(301,*) "#kx ky kz optx"
 	write(302,*) "#kx ky kz opty"
 	write(303,*) "#kx ky kz optz"
@@ -424,6 +437,7 @@ end do
 		write(307,"(3E20.8,1E20.6)") kpt(j,1),kpt(j,2),kpt(j,3),output(j,7)
 
 	end do
+	end if
 
 
 
@@ -444,7 +458,7 @@ end do
 
 	close(200)
 
-	close(300)
+	if (root) then
 	close(301)
 	close(302)
 	close(303)
@@ -452,6 +466,7 @@ end do
 	close(305)
 	close(306)
 	close(307)
+	end if
 
 	
 
