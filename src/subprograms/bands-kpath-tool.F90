@@ -7,6 +7,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 
 	use omp_lib
 	use hamiltonian_input_variables
+	use input_variables, only: projalgo
 	implicit none
 
 	real,allocatable,dimension(:) :: gwcor !G0W0 correction per band
@@ -69,6 +70,8 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	integer :: nocpf
 	real :: fermishift
 	complex,allocatable,dimension(:,:) :: ovptb
+	complex,allocatable,dimension(:,:) :: proj !S(k)^1/2 (Lowdin) or S(k) (Mulliken)
+	logical :: lowdinproj
 	
 	!integer :: power
 	!logical :: lowdin
@@ -177,13 +180,15 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	
 	
 	allocate(ovptb(w90basis,w90basis))
+	allocate(proj(w90basis,w90basis))
+	lowdinproj = (projalgo .eq. "lowdin")
 	
 		!write(*,*) "before main loop"
 	
 	
 	allocate(gwcor(w90basis))
 	call gwcor_read(outputfolder,w90basis,gwcor,"band structure")
-	!$omp parallel do default(shared) private(j,i,kp,kx,ky,kz,eigv,autovetores,ovptb,spx,spy,spz,lco)	
+	!$omp parallel do default(shared) private(j,i,kp,kx,ky,kz,eigv,autovetores,ovptb,spx,spy,spz,lco,proj)	
 	do j=1,(nks/2)*nkpts
 
 	        kp= kpts(j,1)
@@ -216,6 +221,8 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 		 
 		if (dft .eq. "S") then
 		 call overlap(w90basis,nvec,rvec,ovp,kx,ky,kz,ovptb)
+		 proj = ovptb
+		 if (lowdinproj) call overlap_sqrt(w90basis,ovptb,proj)
 		else
 		 continue
 		end if
@@ -223,7 +230,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 		
 		do i=1,w90basis
 
-			call layercont(w90basis,dft,autovetores(i,:),orbweight,ovptb,lco)
+			call layercont(w90basis,dft,autovetores(i,:),orbweight,proj,lowdinproj,lco)
 			call spinvl(w90basis,autovetores(i,:),dft,systype,ovptb,spx,spy,spz)
 
 			

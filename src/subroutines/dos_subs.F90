@@ -216,12 +216,13 @@ subroutine endos(rlat,dimse,n1,n2,n3,en,etb,fosc,sme,ints)
 
 end subroutine endos
 
-subroutine layercont(w90basis,dft,wf,orbweight,ovptb,lc)
+subroutine layercont(w90basis,dft,wf,orbweight,ovptb,lowdin,lc)
 
 	implicit none
 
 	integer :: w90basis
 	complex,dimension(w90basis) :: wf
+	logical :: lowdin !ovptb holds S(k)^1/2 instead of S(k)
 	real,dimension(w90basis) :: orbweight 
 	integer :: i,j
 
@@ -236,9 +237,14 @@ subroutine layercont(w90basis,dft,wf,orbweight,ovptb,lc)
 	
 	case ("S")
 
-	 !Mulliken projection: sum_i w_i Re[c_i^* (S c)_i]. Complementary weights add up to 1.
-	 !wf is not modified: the spin expectation value is computed from it afterwards
-	 lc = sum(orbweight*real(conjg(wf)*matmul(ovptb,wf)))
+	 if (lowdin) then
+	  !Lowdin projection: sum_i w_i |(S^1/2 c)_i|^2
+	  lc = sum(orbweight*abs(matmul(ovptb,wf))**2)
+	 else
+	  !Mulliken projection: sum_i w_i Re[c_i^* (S c)_i]
+	  lc = sum(orbweight*real(conjg(wf)*matmul(ovptb,wf)))
+	 end if
+	 !in both, complementary weights add up to 1. wf is not modified: spinvl uses it afterwards
 
 
 	case default
@@ -261,4 +267,25 @@ subroutine layercont(w90basis,dft,wf,orbweight,ovptb,lc)
 
 end subroutine
 
+subroutine overlap_sqrt(w90basis,s,shalf) !shalf = S^1/2, S hermitian positive definite
 
+	implicit none
+
+	integer :: w90basis,i,info
+	complex,dimension(w90basis,w90basis) :: s,shalf,u,us
+	real,dimension(w90basis) :: w
+	real,dimension(3*w90basis) :: rwork
+	complex,dimension(2*w90basis) :: work
+
+	u = s
+	call cheev('V','U',w90basis,u,w90basis,w,work,2*w90basis,rwork,info)
+	if (info .ne. 0) stop "overlap_sqrt: diagonalization of S(k) failed"
+	if (w(1) .le. 0.0) stop "overlap_sqrt: S(k) is not positive definite"
+
+	do i=1,w90basis
+		us(:,i) = u(:,i)*sqrt(w(i))
+	end do
+
+	shalf = matmul(us,conjg(transpose(u)))
+
+end subroutine overlap_sqrt

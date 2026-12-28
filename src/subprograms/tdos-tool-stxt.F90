@@ -6,6 +6,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 	use omp_lib
 	use hamiltonian_input_variables
+	use input_variables, only: projalgo
 
 	implicit none
 
@@ -86,6 +87,8 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	real :: cbm,vbm,gap
 	real,allocatable,dimension(:,:) :: ebands
 	complex,allocatable,dimension(:,:) :: ovptb
+	complex,allocatable,dimension(:,:) :: proj !S(k)^1/2 (Lowdin) or S(k) (Mulliken)
+	logical :: lowdinproj
 	
 	
 
@@ -171,6 +174,8 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	allocate(kpts(ngkpt,3))
 
 	allocate(ovptb(w90basis,w90basis))
+	allocate(proj(w90basis,w90basis))
+	lowdinproj = (projalgo .eq. "lowdin")
 	
 	!parametros do calculo
 
@@ -211,7 +216,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	call gwcor_read(outputfolder,w90basis,gwcor,"DOS")
 
 	!$omp parallel do default(shared) &
-	!$omp& private(j,i,kx,ky,kz,eigv,autovetores,ovptb,spinx,spiny,spinz,cup,cdown,tdos,wdos) &
+	!$omp& private(j,i,kx,ky,kz,eigv,autovetores,ovptb,spinx,spiny,spinz,cup,cdown,tdos,wdos,proj) &
 	!$omp& reduction(min:edos0) reduction(max:edosf)
 	do j=1,ngkpt
 
@@ -267,6 +272,8 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 		if (dft .eq. "S") then
 		 call overlap(w90basis,nvec,rvec,ovp,kx,ky,kz,ovptb)
+		 proj = ovptb
+		 if (lowdinproj) call overlap_sqrt(w90basis,ovptb,proj)
 		else
 		 continue
 		end if
@@ -278,7 +285,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 			
 			tdos = 1.0
 			call spincont(w90basis,autovetores(i,:),cup,cdown,dft,systype,ovptb)
-			call layercont(w90basis,dft,autovetores(i,:),orbweight,ovptb,wdos)
+			call layercont(w90basis,dft,autovetores(i,:),orbweight,proj,lowdinproj,wdos)
 			
  
 			

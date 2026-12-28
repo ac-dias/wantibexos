@@ -497,6 +497,7 @@ module input_variables
 	logical :: selfxonly
 	logical :: gwcorflag !GW_COR=
 	character(len=16) :: efmassalgo !EF_MASS_ALGO= an or num
+	character(len=16) :: projalgo !PROJ_ALGO= lowdin or mulliken
 	
 	integer :: nomega
 	real :: omegamax
@@ -720,6 +721,7 @@ subroutine input_read
 	gwbsebnd = .false.
 	gwcorflag = .false.
 	efmassalgo = "an"
+	projalgo = "lowdin"
 	selfxonly = .false.
 	
 	nomega = 300
@@ -867,6 +869,11 @@ subroutine input_read
 
 		read(b,*) emt 	
 	
+	case ("PROJ_ALGO=")
+
+		read(b,*) projalgo
+		if (projalgo .ne. "lowdin" .and. projalgo .ne. "mulliken") stop "PROJ_ALGO= must be lowdin or mulliken"
+
 	case ("EF_MASS_ALGO=")
 
 		read(b,*) efmassalgo
@@ -1376,7 +1383,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 #ifdef MPI
         use mpi
 #endif
-	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates,gwcorflag,efmassalgo
+	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates,gwcorflag,efmassalgo,projalgo
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
 	integer :: unitout
@@ -1511,6 +1518,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	!write(unitout,"(A5,L1)") "PCE= ",pce
 	write(unitout,"(A11,L1)") "EM_TENSOR= ",emt
 	write(unitout,"(A)") "EF_MASS_ALGO= "//trim(efmassalgo)
+	write(unitout,"(A)") "PROJ_ALGO= "//trim(projalgo)
 	write(unitout,"(A10,L1)") "SPIN_TXT= ",spintxt
 	write(unitout,"(A7,L1)") "BOLTZ= ",boltz
 	write(unitout,"(A9,L1)") "GW_MESH= ",gwmesh
