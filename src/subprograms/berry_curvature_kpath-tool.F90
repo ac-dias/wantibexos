@@ -4,10 +4,13 @@
 subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishift,exc,mag,bsecenterfile)
 
 	use omp_lib
+	use mpi_kdist
 	use hamiltonian_input_variables
 	use berry_position
 
 	implicit none
+	integer :: kfirst,klast
+	logical :: root
 
 	integer :: i,j,k,erro,j2,m
 	real,parameter :: pi=acos(-1.)
@@ -20,7 +23,8 @@ subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishif
 
 	real,allocatable,dimension(:,:) :: kpts
 
-	real :: kx,ky,kz,kp
+	real :: kx,ky,kz
+	real,allocatable,dimension(:,:) :: output
 
 	real,allocatable,dimension(:,:) :: eigvf
 
@@ -78,9 +82,16 @@ subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishif
     	if (erro/=0) stop "Error opening kpath input file"
 
 	!OUTPUT : criando arquivos de saida
-	OPEN(UNIT=300, FILE=trim(outputfolder)//"berry_curv_kpath.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening berry_curv_kpath output file"
+	root = kdist_root()
 
+	if (root) then
+		OPEN(UNIT=300, FILE=trim(outputfolder)//"berry_curv_kpath.dat",STATUS='unknown', IOSTAT=erro)
+		if (erro/=0) stop "Error opening berry_curv_kpath output file"
+	end if
+
+	call OMP_SET_NUM_THREADS(nthreads)
+
+	if (root) then
 	select case (dft)
 	
 	case ("S")
@@ -97,6 +108,8 @@ subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishif
 	
 
 	end select
+	end if
+	call bcast_hamil()
 
 	call berry_position_table(dft,bsecenterfile,w90basis,nvec,rvec,rlat,ovp,tau,npos,prv,pos)
 
@@ -144,12 +157,15 @@ subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishif
 
 	call kpath(outputfolder,rlat(1,:),rlat(2,:),rlat(3,:),nks,ks,nkpts,kpts)
 
-	allocate(eigvf(nkpts*(nks-1),w90basis),vector(nkpts*(nks-1),w90basis,w90basis))
+	call kdist_range((nks/2)*nkpts,kfirst,klast)
+	allocate(eigvf(kfirst:klast,w90basis),vector(kfirst:klast,w90basis,w90basis))
+	allocate(output((nks/2)*nkpts,3))
+	output=0.0
 
 
 	!$omp parallel do default(shared) private(i,k,eigv,autovetores)
 	!do i=1,nkpts*(nks-1)
-	do i=1,(nks/2)*nkpts
+	do i=kfirst,klast
 
 #ifdef MKL
 		call MKL_SET_NUM_THREADS(1)
@@ -199,13 +215,9 @@ subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishif
 	!$omp end parallel do
 	!termino definicao kpath
 	
-	write(300,*) "kp yz xz xy"
-
-	
 	!do j=1,nkpts*(nks-1)
-	do j=1,(nks/2)*nkpts
+	do j=kfirst,klast
 
-	        kp= kpts(j,1)
 		kx= kpts(j,2)
 		ky= kpts(j,3)
 		kz= kpts(j,4)
@@ -215,10 +227,19 @@ subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishif
 		  	hopmatrices,ihopmatrices,ovp,tau,npos,prv,pos,eigvf(j,:),vector(j,:,:),bxy,bxz,byz)
 
 		
-			 write(300,"(4F15.4)") kp,aimag(byz),aimag(bxz),aimag(bxy)
+		output(j,1) = aimag(byz)
+		output(j,2) = aimag(bxz)
+		output(j,3) = aimag(bxy)
 		
 
 
+	end do
+
+	call kdist_sum_r(output,size(output))
+
+	if (root) write(300,*) "kp yz xz xy"
+	do j=1,(nks/2)*nkpts
+		if (root) write(300,"(4F15.4)") kpts(j,1),output(j,1),output(j,2),output(j,3)
 	end do
 	
 

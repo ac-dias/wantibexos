@@ -6,9 +6,12 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 		     exc,mag,mshift,dft,nocpf,fermishift)
 
 	use omp_lib
+	use mpi_kdist
 	use hamiltonian_input_variables
 	use input_variables, only: projalgo
 	implicit none
+	integer :: kfirst,klast
+	logical :: root
 
 	real,allocatable,dimension(:) :: gwcor !G0W0 correction per band
 	integer :: i,j,k,erro,j2
@@ -85,14 +88,18 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 
 
 	!OUTPUT : criando arquivos de saida
-	OPEN(UNIT=300, FILE=trim(outputfolder)//"bands.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening bands output file"
-	OPEN(UNIT=301, FILE=trim(outputfolder)//"bands_kpath_coord.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening bands kpath coord output file"    	
-    	OPEN(UNIT=500, FILE=trim(outputfolder)//"cbm_vbm-kpath.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening cbm-vbm kpath output file"
-    	OPEN(UNIT=501, FILE=trim(outputfolder)//"gap-kpath.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening gap kpath output file"    	
+	root = kdist_root()
+
+	if (root) then
+		OPEN(UNIT=300, FILE=trim(outputfolder)//"bands.dat",STATUS='unknown', IOSTAT=erro)
+		if (erro/=0) stop "Error opening bands output file"
+		OPEN(UNIT=301, FILE=trim(outputfolder)//"bands_kpath_coord.dat",STATUS='unknown', IOSTAT=erro)
+		if (erro/=0) stop "Error opening bands kpath coord output file"
+		OPEN(UNIT=500, FILE=trim(outputfolder)//"cbm_vbm-kpath.dat",STATUS='unknown', IOSTAT=erro)
+		if (erro/=0) stop "Error opening cbm-vbm kpath output file"
+		OPEN(UNIT=501, FILE=trim(outputfolder)//"gap-kpath.dat",STATUS='unknown', IOSTAT=erro)
+		if (erro/=0) stop "Error opening gap kpath output file"
+	end if
 
 	!OPEN(UNIT=500, FILE=trim(outputfolder)//"nocp.dat",STATUS='unknown', IOSTAT=erro)
     	!if (erro/=0) stop "Erro na abertura do arquivo de saida nocp"
@@ -100,6 +107,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	call OMP_SET_NUM_THREADS(nthreads)
 	
 	
+	if (root) then
 	select case (dft)
 	
 	case ("S")
@@ -116,6 +124,8 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	
 
 	end select
+	end if
+	call bcast_hamil()
 
 
 	
@@ -177,6 +187,8 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	!termino definicao kpath
 
 	ebands=0.0
+	nocpj=0
+	call kdist_range((nks/2)*nkpts,kfirst,klast)
 	
 	
 	allocate(ovptb(w90basis,w90basis))
@@ -189,7 +201,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	allocate(gwcor(w90basis))
 	call gwcor_read(outputfolder,w90basis,gwcor,"band structure")
 	!$omp parallel do default(shared) private(j,i,kp,kx,ky,kz,eigv,autovetores,ovptb,spx,spy,spz,lco,proj)	
-	do j=1,(nks/2)*nkpts
+	do j=kfirst,klast
 
 	        kp= kpts(j,1)
 		kx= kpts(j,2)
@@ -275,56 +287,72 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 
 	end do
 	!$omp end parallel do
+
+	! each rank filled its own block of k points, the rest is zero
+	call kdist_sum_r(ebands,size(ebands))
+	call kdist_sum_i(nocpj,size(nocpj))
 	
 	
 	!write(*,*) "autovetores e autovalores"
 	
-	write(500,*) "2"
-	write(500,*) "C"
+	if (root) then
+		write(500,*) "2"
+		write(500,*) "C"
+	end if
 	
 
 	
 	call gapfinder(w90basis,((nks/2)*nkpts),nocpj,ebands(:,:,2),nkc,nkv,nkgap,gap,cbm,vbm)
 
-	write(500,"(3E18.8,I7,1F18.8)") kpts(nkv,2),kpts(nkv,3),kpts(nkv,4),nocpj(nkv),vbm
-	write(500,"(3E18.8,I7,1F18.8)") kpts(nkc,2),kpts(nkc,3),kpts(nkc,4),nocpj(nkc)+1,cbm
+	if (root) then
+		write(500,"(3E18.8,I7,1F18.8)") kpts(nkv,2),kpts(nkv,3),kpts(nkv,4),nocpj(nkv),vbm
+		write(500,"(3E18.8,I7,1F18.8)") kpts(nkc,2),kpts(nkc,3),kpts(nkc,4),nocpj(nkc)+1,cbm
+	end if
 	
 	
-	write(501,*) "fundamental band gap (eV):",cbm-vbm
-	write(501,*) "direct band gap (eV):",gap
-	write(501,*)
-	write(501,*)
-	write(501,*)"kpoint cbm"
-	write(501,"(3E18.8)")kpts(nkc,2),kpts(nkc,3),kpts(nkc,4)
-	write(501,*)	
-	write(501,*)"kpoint vbm"
-	write(501,"(3E18.8)")kpts(nkv,2),kpts(nkv,3),kpts(nkv,4)
-	write(501,*)		 
-	write(501,*)"kpoint direct band gap"
-	write(501,"(3E18.8)")kpts(nkgap,2),kpts(nkgap,3),kpts(nkgap,4)
+	if (root) then
+		write(501,*) "fundamental band gap (eV):",cbm-vbm
+		write(501,*) "direct band gap (eV):",gap
+		write(501,*)
+		write(501,*)
+		write(501,*)"kpoint cbm"
+		write(501,"(3E18.8)")kpts(nkc,2),kpts(nkc,3),kpts(nkc,4)
+		write(501,*)	
+		write(501,*)"kpoint vbm"
+		write(501,"(3E18.8)")kpts(nkv,2),kpts(nkv,3),kpts(nkv,4)
+		write(501,*)		 
+		write(501,*)"kpoint direct band gap"
+		write(501,"(3E18.8)")kpts(nkgap,2),kpts(nkgap,3),kpts(nkgap,4)
+	end if
 
 
-	write(300,*) "#k-path energy <sx> <sy> <sz> orbital"	
-	write(301,*) "#kx ky kz k-path energy "	
+	if (root) then
+		write(300,*) "#k-path energy <sx> <sy> <sz> orbital"	
+		write(301,*) "#kx ky kz k-path energy "	
+	end if
 	
 	do i=1,w90basis
 
-			write(300,*) "#band",i
-			write(301,*) "#band",i			
+			if (root) then
+				write(300,*) "#band",i
+				write(301,*) "#band",i			
+			end if
 
 		
 		do j=1,(nks/2)*nkpts
 
-	               write(300,"(1E20.8,1F20.8,4F20.6)") ebands(i,j,1),ebands(i,j,2),ebands(i,j,3),&
+	               if (root) write(300,"(1E20.8,1F20.8,4F20.6)") ebands(i,j,1),ebands(i,j,2),ebands(i,j,3),&
 	                            ebands(i,j,4),ebands(i,j,5),ebands(i,j,6)
 	                            
-	               write(301,"(4E20.8,1F20.8)") ebands(i,j,7),ebands(i,j,8),ebands(i,j,9),&
+	               if (root) write(301,"(4E20.8,1F20.8)") ebands(i,j,7),ebands(i,j,8),ebands(i,j,9),&
 	                            ebands(i,j,1),ebands(i,j,2)	                            
 
 		end do
 
-			write(300,*)
-			write(301,*)			
+			if (root) then
+				write(300,*)
+				write(301,*)			
+			end if
 
 	end do
 

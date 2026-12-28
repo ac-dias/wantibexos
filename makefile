@@ -39,6 +39,7 @@ SUBROUTINE_NAMES := \
     hamiltonians \
     hamiltonian_tb \
     mhkpack_subs \
+    mpi_kdist \
     module_input_read \
     optics \
     spin_txt_subs \
@@ -90,6 +91,11 @@ $(BUILD_DIR)/subroutines/bse_subs.o $(BUILD_DIR)/subprograms/bse_solver-tool-die
 $(BUILD_DIR)/subroutines/bse_subs.o $(BUILD_DIR)/subroutines/bse_subs_temp.o \
     $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o $(BUILD_DIR)/subprograms/bse_solver-tool-diel-temp.o: \
     $(BUILD_DIR)/subroutines/bse_formfactor.o
+$(BUILD_DIR)/subprograms/bands-kpath-tool.o $(BUILD_DIR)/subprograms/tdos-tool-stxt.o \
+    $(BUILD_DIR)/subprograms/boltzmann_transport.o $(BUILD_DIR)/subprograms/berry_curvature_bz-tool.o \
+    $(BUILD_DIR)/subprograms/berry_curvature_kpath-tool.o: $(BUILD_DIR)/subroutines/mpi_kdist.o
+$(BUILD_DIR)/subroutines/mpi_kdist.o: $(BUILD_DIR)/subroutines/bse_hamiltonian_io.o
+$(BUILD_DIR)/subroutines/mhkpack_subs.o: $(BUILD_DIR)/subroutines/mpi_kdist.o
 $(BUILD_DIR)/subroutines/coulomb_pot.o: $(BUILD_DIR)/subroutines/dielectric_models.o
 
 MAIN_SRC  := $(SRC_DIR)/wtb_main.F90

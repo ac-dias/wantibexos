@@ -6,9 +6,13 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 	use omp_lib
 	use hamiltonian_input_variables
+	use mpi_kdist
 	use input_variables, only: projalgo
 
 	implicit none
+	integer :: kfirst,klast
+	logical :: root
+	real(kind=8),allocatable :: accint(:)
 
 	real,allocatable,dimension(:) :: gwcor !G0W0 correction per band
 	integer :: i,j,k,erro
@@ -105,17 +109,22 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 
 	!OUTPUT : criando arquivos de saida
-	OPEN(UNIT=300, FILE=trim(outputfolder)//"dos.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening dos output file"
-    	OPEN(UNIT=500, FILE=trim(outputfolder)//"cbm_vbm-kmesh.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening cbm-vbm kmesh output file"
-    	OPEN(UNIT=501, FILE=trim(outputfolder)//"gap-kmesh.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening gap kmesh output file"      	
+	root = kdist_root()
+
+	if (root) then
+		OPEN(UNIT=300, FILE=trim(outputfolder)//"dos.dat",STATUS='unknown', IOSTAT=erro)
+		if (erro/=0) stop "Error opening dos output file"
+		OPEN(UNIT=500, FILE=trim(outputfolder)//"cbm_vbm-kmesh.dat",STATUS='unknown', IOSTAT=erro)
+		if (erro/=0) stop "Error opening cbm-vbm kmesh output file"
+		OPEN(UNIT=501, FILE=trim(outputfolder)//"gap-kmesh.dat",STATUS='unknown', IOSTAT=erro)
+		if (erro/=0) stop "Error opening gap kmesh output file"
+	end if
 
 
 	call OMP_SET_NUM_THREADS(nthreads)
 	!call OPENBLAS_SET_NUM_THREADS(nthread)
 
+	if (root) then
 	select case (dft)
 	
 	case ("S")
@@ -131,6 +140,8 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	ovp = 0.0
 
 	end select
+	end if
+	call bcast_hamil()
 
 	!ediel(2) = edielh
 	
@@ -138,12 +149,12 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	if ( systype .eq. "NP" ) then
 
 	spinf = 2.0
-	write(300,*) "#energy tdos sumdos awdos"
+	if (root) write(300,*) "#energy tdos sumdos awdos"
 
 	else
 
 	spinf = 1.0
-	write(300,*) "#energy tdos sumdos updos dndos awdos"
+	if (root) write(300,*) "#energy tdos sumdos updos dndos awdos"
 	
 	end if
 	
@@ -196,15 +207,21 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 	counter=0
 
-	ndim=ngkpt*w90basis
+	! res holds only the k points of this rank
+	call kdist_range(ngkpt,kfirst,klast)
+	ndim=(klast-kfirst+1)*w90basis
 	
 	allocate(res(ndim,5))
 	allocate(nocpj(ngkpt))
 	allocate(ebands(w90basis,ngkpt))
 	
+	nocpj=0
+	ebands=0.0
+
 	if (spintxt) then
 
 	allocate(res2(ngkpt,w90basis,7))
+	res2=0.0
 
 
 
@@ -218,7 +235,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	!$omp parallel do default(shared) &
 	!$omp& private(j,i,kx,ky,kz,eigv,autovetores,ovptb,spinx,spiny,spinz,cup,cdown,tdos,wdos,proj) &
 	!$omp& reduction(min:edos0) reduction(max:edosf)
-	do j=1,ngkpt
+	do j=kfirst,klast
 
 		kx= kpts(j,1)
 		ky= kpts(j,2)
@@ -291,11 +308,11 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 			
 			!counter=counter+1
 
-			res(i+(j-1)*w90basis,1) = eigv(i)
-			res(i+(j-1)*w90basis,2) = tdos
-			res(i+(j-1)*w90basis,3) = cup
-			res(i+(j-1)*w90basis,4) = cdown
-			res(i+(j-1)*w90basis,5) = wdos
+			res(i+(j-kfirst)*w90basis,1) = eigv(i)
+			res(i+(j-kfirst)*w90basis,2) = tdos
+			res(i+(j-kfirst)*w90basis,3) = cup
+			res(i+(j-kfirst)*w90basis,4) = cdown
+			res(i+(j-kfirst)*w90basis,5) = wdos
 			!res(counter,4) = dcont
 			!res(counter,5) = pcont
 			!res(counter,6) = 1.0
@@ -330,26 +347,33 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	end do
 	!$omp end parallel do
 	
+	call kdist_sum_r(ebands,size(ebands))
+	call kdist_sum_i(nocpj,size(nocpj))
+	call kdist_min_r(edos0)
+	call kdist_max_r(edosf)
+	if (spintxt) call kdist_sum_r(res2,size(res2))
 
 	call gapfinder(w90basis,ngkpt,nocpj,ebands,nkc,nkv,nkgap,gap,cbm,vbm)
 	
-	write(500,*) "2"
-	write(500,*) "C"	
-	write(500,"(3E18.8,I7,1F18.8)") kpts(nkv,1),kpts(nkv,2),kpts(nkv,3),nocpj(nkv),vbm
-	write(500,"(3E18.8,I7,1F18.8)") kpts(nkc,1),kpts(nkc,2),kpts(nkc,3),nocpj(nkc)+1,cbm
-	
-	write(501,*) "fundamental band gap (eV):",cbm-vbm
-	write(501,*) "direct band gap (eV):",gap
-	write(501,*)
-	write(501,*)
-	write(501,*)"kpoint cbm"
-	write(501,"(3E18.8)")kpts(nkc,1),kpts(nkc,2),kpts(nkc,3)
-	write(501,*)	
-	write(501,*)"kpoint vbm"
-	write(501,"(3E18.8)")kpts(nkv,1),kpts(nkv,2),kpts(nkv,3)
-	write(501,*)		 
-	write(501,*)"kpoint direct band gap"
-	write(501,"(3E18.8)")kpts(nkgap,1),kpts(nkgap,2),kpts(nkgap,3)
+	if (root) then
+		write(500,*) "2"
+		write(500,*) "C"	
+		write(500,"(3E18.8,I7,1F18.8)") kpts(nkv,1),kpts(nkv,2),kpts(nkv,3),nocpj(nkv),vbm
+		write(500,"(3E18.8,I7,1F18.8)") kpts(nkc,1),kpts(nkc,2),kpts(nkc,3),nocpj(nkc)+1,cbm
+
+		write(501,*) "fundamental band gap (eV):",cbm-vbm
+		write(501,*) "direct band gap (eV):",gap
+		write(501,*)
+		write(501,*)
+		write(501,*)"kpoint cbm"
+		write(501,"(3E18.8)")kpts(nkc,1),kpts(nkc,2),kpts(nkc,3)
+		write(501,*)	
+		write(501,*)"kpoint vbm"
+		write(501,"(3E18.8)")kpts(nkv,1),kpts(nkv,2),kpts(nkv,3)
+		write(501,*)		 
+		write(501,*)"kpoint direct band gap"
+		write(501,"(3E18.8)")kpts(nkgap,1),kpts(nkgap,2),kpts(nkgap,3)
+	end if
 	
 	deallocate(ebands)		
 	
@@ -361,14 +385,16 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	 write(f2,"(I0)") i
 	 write(f3,"(a4)")'.dat'
 	 	 	 
-	 OPEN(UNIT=700+i, FILE=trim(outputfolder)//trim(f1)//trim(f2)//trim(f3),STATUS='unknown',IOSTAT=erro)
-    	 if (erro/=0) stop "Error opening spin texture band bz output file"
+	if (root) then
+		OPEN(UNIT=700+i, FILE=trim(outputfolder)//trim(f1)//trim(f2)//trim(f3),STATUS='unknown', IOSTAT=erro)
+		if (erro/=0) stop "Error opening spin texture band bz output file"
+	end if
     	 
-    	 write(700+i,*) "#kx ky kz energy <sx> <sy> <sz>"
+    	 if (root) write(700+i,*) "#kx ky kz energy <sx> <sy> <sz>"
     	 
     	  do j=1,ngkpt
     	  
-    	  	write(700+i,"(7F18.4)") (res2(j,i,k), k=1,7)
+    	  	if (root) write(700+i,"(7F18.4)") (res2(j,i,k), k=1,7)
     	  
     	  end do
     	 
@@ -416,28 +442,39 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	
 
 	
+	call kdist_sum_r(atdos,int(numdos))
+	call kdist_sum_r(updos,int(numdos))
+	call kdist_sum_r(dndos,int(numdos))
+	call kdist_sum_r(awdos,int(numdos))
+
 	atdos = spinf*atdos
 	awdos = spinf*awdos
 	
+	! integrated DOS up to en(i): each Gaussian integrates to an error function, so the value does not
+	! depend on the energy grid and nothing below the first grid point is lost
+	allocate(accint(int(numdos)))
 	do i=1,int(numdos)
-
-		! integrated DOS up to en(i): each Gaussian integrates to an error function, so the value does not
-		! depend on the energy grid and nothing below the first grid point is lost
 		acc = 0.0d0
 		!$omp parallel do default(shared) private(j) reduction(+:acc)
 		do j=1,ndim
 			acc = acc + dble(res(j,2))*0.5d0*(1.0d0+erf((dble(en(i))-dble(res(j,1)))/(sqrt(2.0d0)*dble(sme))))
 		end do
 		!$omp end parallel do
-		sumdos = real(dble(spinf)*acc/(dble(ngrid(1))*dble(ngrid(2))*dble(ngrid(3))))
+		accint(i) = acc
+	end do
+	call kdist_sum_d(accint,int(numdos))
+
+	do i=1,int(numdos)
+
+		sumdos = real(dble(spinf)*accint(i)/(dble(ngrid(1))*dble(ngrid(2))*dble(ngrid(3))))
 	
 		if ( systype .eq. "NP" ) then
 	
-		write(300,"(4F15.4)") en(i),atdos(i),sumdos,awdos(i)
+		if (root) write(300,"(4F15.4)") en(i),atdos(i),sumdos,awdos(i)
 		
 		else
 		
-		write(300,"(6F15.4)") en(i),atdos(i),sumdos,updos(i),-dndos(i),awdos(i)	
+		if (root) write(300,"(6F15.4)") en(i),atdos(i),sumdos,updos(i),-dndos(i),awdos(i)	
 
 		end if
 		

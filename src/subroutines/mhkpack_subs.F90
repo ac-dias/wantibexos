@@ -80,6 +80,7 @@ end subroutine rkmesh1D
 
 subroutine kpath(outputfolder,rlat1,rlat2,rlat3,nks,ks,npts,kpt)
 
+	use mpi_kdist, only: kdist_root
 	implicit none
 
 	character(len=70) :: outputfolder    !pasta saida
@@ -99,8 +100,10 @@ subroutine kpath(outputfolder,rlat1,rlat2,rlat3,nks,ks,npts,kpt)
 
 
 	
-	OPEN(UNIT=1733, FILE=trim(outputfolder)//'KLABELS.dat',STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening KLABELS output file"
+	if (kdist_root()) then
+		OPEN(UNIT=1733, FILE=trim(outputfolder)//'KLABELS.dat',STATUS='unknown', IOSTAT=erro)
+		if (erro/=0) stop "Error opening KLABELS output file"
+	end if
 
 
 	call recvec(rlat1,rlat2,rlat3,blat1,blat2,blat3)
@@ -129,7 +132,7 @@ subroutine kpath(outputfolder,rlat1,rlat2,rlat3,nks,ks,npts,kpt)
 
 
 	kdisaux=0.0
-	write(1733,*) real(kdisaux)
+	if (kdist_root()) write(1733,*) real(kdisaux)
 
 	 do j=1,nks/2
 		
@@ -147,11 +150,11 @@ subroutine kpath(outputfolder,rlat1,rlat2,rlat3,nks,ks,npts,kpt)
 	  end do
 
 		kdisaux=kdisaux+kdis(j)
-		write(1733,*) real(kdisaux)
+		if (kdist_root()) write(1733,*) real(kdisaux)
 	 end do
 
 
-	close(1733)
+	if (kdist_root()) close(1733)
 
 
 end subroutine kpath

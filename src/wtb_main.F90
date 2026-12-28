@@ -130,7 +130,9 @@ program main
 	if (gwmesh) then
 #ifdef MPI
          if (Nodes /= 1) then
-          write(2077,*) "Not implemented in parallel yet"
+	 if (Node == 0) then
+	  write(2077,*) "Not implemented in parallel yet"
+	 end if
           call mpi_abort(MPI_Comm_World,1, MPIError)
          endif
 #endif
@@ -153,8 +155,10 @@ program main
                        
        end select                                               
 	
-	 write(2077,*) "G0W0 k-mesh finished"
-         call flush(2077)
+	 if (Node == 0) then
+	  write(2077,*) "G0W0 k-mesh finished"
+	  call flush(2077)
+	 end if
 	
 	end if	
 	
@@ -162,75 +166,64 @@ program main
 
 
 	if (bandscalc) then
-#ifdef MPI
-        if (Nodes /= 1) then
-         write(2077,*) "Not implemented in parallel yet"
-         call mpi_abort(MPI_Comm_World,1, MPIError)
-        endif
-#endif
 	 call bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 		     exc,mag,mshift,dft,nocpf,fermishift)
-	 write(2077,*) "Band Structure finished"
-         call flush(2077)
+	 if (Node == 0) then
+	  write(2077,*) "Band Structure finished"
+	  call flush(2077)
+	 end if
 	end if
 
 
 	if (doscalc) then
-#ifdef MPI
-        if (Nodes /= 1) then
-         write(2077,*) "Not implemented in parallel yet"
-         call mpi_abort(MPI_Comm_World,1, MPIError)
-        endif
-#endif
 
 	 call dostool(nthreads,outputfolder,ngrid,numdos, &
 		      sme,params,orbw,exc,mag,mshift,dft,nocpf,fermishift,spintxt)
 
-	 write(2077,*) "DOS finished"
-         call flush(2077)
+	 if (Node == 0) then
+	  write(2077,*) "DOS finished"
+	  call flush(2077)
+	 end if
 	end if
 	
 	if (spintxt) then
 	 !the spin texture is calculated inside dostool
-	 if (doscalc) then
-	  write(2077,*) "Spin Texture finished"
-	 else
-	  write(2077,*) "WARNING: spin texture was NOT calculated, set DOS= T to calculate it"
+	 if (Node == 0) then
+	  if (doscalc) then
+	   write(2077,*) "Spin Texture finished"
+	  else
+	   write(2077,*) "WARNING: spin texture was NOT calculated, set DOS= T to calculate it"
+	  end if
+	  call flush(2077)
 	 end if
-	 call flush(2077)
 	end if
 	
 		
 	if (emt) then
-#ifdef MPI
-        if (Nodes /= 1) then
-         write(2077,*) "Not implemented in parallel yet"
-         call mpi_abort(MPI_Comm_World,1, MPIError)
-        endif
-#endif
 
-	 if (efmassalgo .eq. "num") then
-	  call efmass_num(nthreads,dft,outputfolder,params,emfile,dk,nocpf,fermishift,exc,mag,sysdim)
-	 else
-	  call efmass(nthreads,dft,outputfolder,params,emfile,nocpf,fermishift,exc,mag,sysdim)
+	 ! no loop over k points worth sharing
+	 if (Node == 0) then
+	  if (efmassalgo .eq. "num") then
+	   call efmass_num(nthreads,dft,outputfolder,params,emfile,dk,nocpf,fermishift,exc,mag,sysdim)
+	  else
+	   call efmass(nthreads,dft,outputfolder,params,emfile,nocpf,fermishift,exc,mag,sysdim)
+	  end if
 	 end if
 
-	 write(2077,*) "Effective Mass Tensor finished"
-         call flush(2077)
+	 if (Node == 0) then
+	  write(2077,*) "Effective Mass Tensor finished"
+	  call flush(2077)
+	 end if
 	end if	
 	
 	if (boltz) then
-#ifdef MPI
-        if (Nodes /= 1) then
-         write(2077,*) "Not implemented in parallel yet"
-         call mpi_abort(MPI_Comm_World,1, MPIError)
-        endif
-#endif
 		call boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc,mag,mshift,dft,nocpf,fermishift, &
                            mu0,muf,nmu,btemp,klat,elft,hlft,sysdim)
                            
-               write(2077,*) "Boltzmann transport calculations finished"
-               call flush(2077)            
+	 if (Node == 0) then
+	  write(2077,*) "Boltzmann transport calculations finished"
+	  call flush(2077)
+	 end if
 	
 	end if
 
@@ -322,7 +315,7 @@ program main
 
 	 if (Node == 0) then
 	  write(2077,*) "Single particle dielectric calculation finished"
-          call flush(2077)
+	  call flush(2077)
 	 end if
 
 	end if
@@ -333,8 +326,10 @@ program main
 	 call spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 		     sme,params,exc,mshift,nocpf,fermishift,meshgen,mag)
 
-	 write(2077,*) "Single particle optical activity in BZ finished"
-         call flush(2077)
+	 if (Node == 0) then
+	  write(2077,*) "Single particle optical activity in BZ finished"
+	  call flush(2077)
+	 end if
 
 	end if
 
@@ -344,8 +339,10 @@ program main
 
 	 call berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishift,exc,mag,bsecenterfile)
 
-	 write(2077,*) "Berry curvature in kpath finished"
-         call flush(2077)
+	 if (Node == 0) then
+	  write(2077,*) "Berry curvature in kpath finished"
+	  call flush(2077)
+	 end if
 	end if
 
 
@@ -353,8 +350,10 @@ program main
 
 	 call berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,fermishift,meshgen,exc,mag,bsecenterfile)
 
-	 write(2077,*) "Berry curvature in BZ finished"
-         call flush(2077)
+	 if (Node == 0) then
+	  write(2077,*) "Berry curvature in BZ finished"
+	  call flush(2077)
+	 end if
 
 	end if
 	
@@ -383,10 +382,8 @@ program main
 	
 	call emissionopt(nthreads,"BSE",outputfolder,numbse,ngrid,nc,nv,ctemp,cshift,egs)
 	
-        if (Node == 0) then
 	 write(2077,*) "BSE dielectric properties calculated"
 	 call flush(2077)
-	endif
  
 	 if (cpol) then
 	
@@ -397,10 +394,8 @@ program main
 	 
 	 call emissionopt(nthreads,"BSP",outputfolder,numbse,ngrid,nc,nv,ctemp,cshift,egs)
 	
-         if (Node == 0) then
 	  write(2077,*) "BSE absorption/PL spectrum with light polarization calculated"
           call flush(2077)
-	 endif
 
 	end if
 	
@@ -414,20 +409,16 @@ program main
 	
 	call emissionopt(nthreads,"IPA",outputfolder,numbse,ngrid,nc,nv,ctemp,cshift,eg)
        
-        if (Node == 0) then
 	  write(2077,*) "Single particle dielectric properties calculated"
-          call flush(2077)
-        endif
+	  call flush(2077)
      		if (cpol) then
      		
      			call spdielrawpol(nthreads,dft,outputfolder,renorm,params,ngrid,nc,nv,ebse0,ebsef,numbse,cshift) !calculate dielectric constants different 												       light polarizations
 			call spoptproppol(numbse,outputfolder,tmax,ni,ns) !calculate abs coeficient and other properties
 
 			call emissionopt(nthreads,"IPP",outputfolder,numbse,ngrid,nc,nv,ctemp,cshift,eg)
-                     if (Node == 0) then
 	 		write(2077,*) "Single particle absorption/PL spectrum with light polarization calculated"
-     			call flush(2077)
-                     endif
+	 		call flush(2077)
      		
      		end if
 
@@ -464,7 +455,8 @@ program main
 	call date_and_time(VALUES=values2)
     if (Node == 0) then
 	write(2077,*)
-	write(2077,*) 'End','   ','month',values2(2),'day',values2(3),'',values2(5),'hours',values2(6),'min',values2(7),'seg'
+	write(2077,*) 'End','   ','month',values2(2),'day',values2(3),'',values2(5),'hours',values2(6), &
+	&'min',values2(7),'seg'
 	write(2077,*)
 	!write(2077,*) "Total Time:",(tf-t0)/nthreads,"s"	
 

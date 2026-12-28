@@ -4,10 +4,13 @@
 subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,fermishift,meshgen,exc,mag,bsecenterfile)
 
 	use omp_lib
+	use mpi_kdist
 	use hamiltonian_input_variables
 	use berry_position
 
 	implicit none
+	integer :: kfirst,klast
+	logical :: root
 
 	integer :: i,j,k,erro,j2,m
 	real,parameter :: pi=acos(-1.)
@@ -86,13 +89,18 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
     	!if (erro/=0) stop "Erro na abertura do arquivo de entrada kpath"
 
 	!OUTPUT : criando arquivos de saida
-	OPEN(UNIT=300, FILE=trim(outputfolder)//"berry_curv_bz.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening berry_curv_bz output file"
+	root = kdist_root()
+
+	if (root) then
+		OPEN(UNIT=300, FILE=trim(outputfolder)//"berry_curv_bz.dat",STATUS='unknown', IOSTAT=erro)
+		if (erro/=0) stop "Error opening berry_curv_bz output file"
+	end if
 
 	call OMP_SET_NUM_THREADS(nthreads)
 	
 	
 	
+	if (root) then
 	select case (dft)
 	
 	case ("S")
@@ -109,6 +117,8 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 	
 
 	end select
+	end if
+	call bcast_hamil()
 
 	call berry_position_table(dft,bsecenterfile,w90basis,nvec,rvec,rlat,ovp,tau,npos,prv,pos)
 
@@ -152,7 +162,8 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 
 
 
-	allocate(eigvf(ngkpt,w90basis),vector(ngkpt,w90basis,w90basis))
+	call kdist_range(ngkpt,kfirst,klast)
+	allocate(eigvf(kfirst:klast,w90basis),vector(kfirst:klast,w90basis,w90basis))
 
 	! The Berry curvature is a property of the eigenvectors: berryct2 divides the
 	! velocity matrix elements <n|dH/dk|i> of the tight-binding Hamiltonian by the
@@ -165,7 +176,7 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 	allocate(nocpk(ngkpt))
 
 	!$omp parallel do default(shared) private(i,k,autovetores,eigv)
-	do i=1,ngkpt
+	do i=kfirst,klast
 	
 #ifdef MKL
 		call MKL_SET_NUM_THREADS(1)
@@ -221,7 +232,7 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 	output= 0.0	
 
 	!$omp parallel do default(shared) private(j,bxy,bxz,byz)    
-	do j=1,ngkpt
+	do j=kfirst,klast
 
 
 
@@ -250,10 +261,12 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 	!$omp end parallel do
 
 
-	write(300,*) "#kx ky kz yz xz xy"
+	call kdist_sum_r(output,size(output))
+
+	if (root) write(300,*) "#kx ky kz yz xz xy"
 
 	do j=1,ngkpt
-		write(300,"(6F15.4)") output(j,1),output(j,2),output(j,3),output(j,6),output(j,5),output(j,4)
+		if (root) write(300,"(6F15.4)") output(j,1),output(j,2),output(j,3),output(j,6),output(j,5),output(j,4)
 		!write(300,*) output(j,1),output(j,2),output(j,3),output(j,8),output(j,6),output(j,5)
 	
 	end do
