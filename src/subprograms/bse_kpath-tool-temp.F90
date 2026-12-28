@@ -15,6 +15,7 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	implicit none
 
+	real,allocatable,dimension(:) :: gwcor !G0W0 correction per band
 	real,parameter:: pi=acos(-1.)
 	integer :: dimbse
 	real,allocatable,dimension(:,:) :: exk !(dimbse,nqpts*npath)
@@ -345,6 +346,8 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	allocate(eaux(w90basis),vaux(w90basis,w90basis))
 	! Store the orbital index first; BSE eigenvector sections are then contiguous.
 	allocate(energy(ngkpt,nc+nv),vector(w90basis,nc+nv,ngkpt))
+	allocate(gwcor(w90basis))
+	call gwcor_read(outputfolder,w90basis,gwcor,"BSE k-path")
 
 	allocate(nocpk(ngkpt))
 	allocate(nocpq(ngkpt))
@@ -405,7 +408,7 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 			do j=1,nc+nv
 	
-				energy(i,j)= eaux(nocpk(i)-nv+j)
+				energy(i,j)= eaux(nocpk(i)-nv+j)+gwcor(nocpk(i)-nv+j)
 
 			end do
 
@@ -539,7 +542,7 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			
 				do j=1,nc+nv
 	
-					energyq(i2,j)= eaux(nocpq(i2)-nv+j) 
+					energyq(i2,j)= eaux(nocpq(i2)-nv+j)+gwcor(nocpq(i2)-nv+j)
 
 				end do
 

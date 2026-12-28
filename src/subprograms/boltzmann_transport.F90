@@ -7,6 +7,7 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
 	
 	implicit none
 	
+	real,allocatable,dimension(:) :: gwcor !G0W0 correction per band
 	integer :: i,j,k1,erro
 	
 	integer :: nthreads
@@ -252,6 +253,16 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
 
 	deallocate(szero)
 	
+	! G0W0 quasi-particle energies (the band velocities above keep the DFT ones)
+	allocate(gwcor(w90basis))
+	call gwcor_read(outputfolder,w90basis,gwcor,"transport")
+	do i=1,ngkpt
+		autovalores(i,:) = autovalores(i,:) + gwcor
+	end do
+	e0 = minval(autovalores)
+	ef = maxval(autovalores)
+	deallocate(gwcor)
+
 	write(400,*) 'band velocities calculated'
 	call flush(400)	
    	

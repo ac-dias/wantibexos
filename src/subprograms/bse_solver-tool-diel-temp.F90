@@ -76,6 +76,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	! stage on this rank and on the slowest one: 1, 2 eigensystems (computing, sharing them with the other ranks), 3, 4 vertices
 	! (computing, sharing)
 	integer :: kfirst,klast,nt_k,ifirst,ilast,iko
+	real,allocatable,dimension(:) :: gwcor !G0W0 correction per band
 	real,allocatable,dimension(:,:) :: eigt
 	real :: egap_loc
 	double precision :: ipa_t(4),ipa_tmax(4),ipa_tw
@@ -872,6 +873,19 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	if (dft .eq. "S") deallocate(opt_hx,opt_hy,opt_hz)
 	deallocate(eigt)
+
+	! G0W0 quasi-particle energies: transitions and BSE diagonal (the vertex above keeps the DFT ones)
+	allocate(gwcor(w90basis))
+	call gwcor_read(outputfolder,w90basis,gwcor,"BSE")
+	egap = huge(egap)
+	do i=1,ngkpt
+		do j=1,nc+nv
+			eigv(i,j) = eigv(i,j) + gwcor(nocpk(i)-nv+j)
+		end do
+		egap = min(egap,eigv(i,nv+1)-eigv(i,nv))
+	end do
+	if (Node == 0 .and. any(gwcor /= 0.0)) write(300,*) 'direct gap with G0W0:', egap
+	deallocate(gwcor)
 	ipa_t(3) = omp_get_wtime()-ipa_tw
 
 	! every rank receives the vertices of the transitions of the other ranks (the rows of a k point are consecutive in hrx)

@@ -7,6 +7,7 @@ program main
 #endif
 	use input_variables
 	use hamiltonian_input_variables
+	use gwcor_mod, only: gwcor_on
 	implicit none
 	
 	integer :: erro
@@ -36,6 +37,9 @@ program main
 #ifdef MPI
     call bcast_input_read
 #endif
+
+! G0W0 correction only if computed in this run (GW_MESH=) or reused from a previous one (GW_COR=)
+    gwcor_on = gwmesh .or. gwcorflag
 
 ! BSE_RMAT_FILE is now BSE_CENTER_FILE, for DFT=S and DFT=W: every rank stops
     if (bsermatkey) then

@@ -173,6 +173,7 @@ call MPI_BCAST(gwbnd,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(gwmeshuse,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(gwbnduse,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(gwbsebnd,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
+call MPI_BCAST(gwcorflag,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(selfxonly,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 
 end subroutine bcast_input_read

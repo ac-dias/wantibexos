@@ -495,6 +495,7 @@ module input_variables
 	logical :: gwmeshuse, gwbnduse
 	logical :: gwbsebnd
 	logical :: selfxonly
+	logical :: gwcorflag !GW_COR=
 	
 	integer :: nomega
 	real :: omegamax
@@ -716,6 +717,7 @@ subroutine input_read
 	gwmeshuse = .false.
 	gwbnduse = .false.
 	gwbsebnd = .false.
+	gwcorflag = .false.
 	selfxonly = .false.
 	
 	nomega = 300
@@ -1307,6 +1309,10 @@ subroutine input_read
 
 		read(b,*) gwbnduse
 
+	case ("GW_COR=")
+
+		read(b,*) gwcorflag
+
 	case ("GW_BSE_BND_USE=")
 
 		read(b,*) gwbsebnd
@@ -1363,7 +1369,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 #ifdef MPI
         use mpi
 #endif
-	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates
+	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates,gwcorflag
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
 	integer :: unitout
@@ -1500,6 +1506,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A10,L1)") "SPIN_TXT= ",spintxt
 	write(unitout,"(A7,L1)") "BOLTZ= ",boltz
 	write(unitout,"(A9,L1)") "GW_MESH= ",gwmesh
+	write(unitout,"(A8,L1)") "GW_COR= ",gwcorflag
 	!write(unitout,"(A13,L1)") "GW_MESH_USE= ",gwmeshuse
 	!write(unitout,"(A8,L1)") "GW_BND= ",gwbnd
 	!write(unitout,"(A12,L1)") "GW_BND_USE= ",gwbnduse

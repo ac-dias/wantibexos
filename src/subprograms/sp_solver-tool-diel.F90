@@ -19,6 +19,7 @@ subroutine spoptics(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	integer :: dimsp !=ngrid*ngrid*nc*nv ! dimensão da matriz bse
 
 
+	real,allocatable,dimension(:) :: gwcor !G0W0 correction per band
 	real,allocatable,dimension(:,:) :: eigt !band energies, eigt(band,k)
 	real,allocatable,dimension(:,:) :: tau !DFT=S orbital centres
 	real,allocatable,dimension(:,:,:,:) :: dmat !DFT=S orbital dipoles (BSE_CENTER_FILE)
@@ -460,6 +461,16 @@ subroutine spoptics(nthreads,dft,outputfolder,ngrid,nc,nv, &
 #else
 	ipa_tmax(3:4) = ipa_t(3:4)
 #endif
+
+	! G0W0 quasi-particle energies of the transitions (the vertex above keeps the DFT ones)
+	allocate(gwcor(w90basis))
+	call gwcor_read(outputfolder,w90basis,gwcor,"IPA")
+	do i=1,ngkpt
+		do j=1,nc+nv
+			eigt(j,i) = eigt(j,i) + gwcor(nocpk(i)-nv+j)
+		end do
+	end do
+	deallocate(gwcor)
 
 	if (Node == 0) then
 

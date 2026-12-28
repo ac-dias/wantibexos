@@ -9,6 +9,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	use hamiltonian_input_variables
 	implicit none
 
+	real,allocatable,dimension(:) :: gwcor !G0W0 correction per band
 	integer :: i,j,k,erro,j2
 	real,parameter :: pi=acos(-1.)
 
@@ -180,6 +181,8 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 		!write(*,*) "before main loop"
 	
 	
+	allocate(gwcor(w90basis))
+	call gwcor_read(outputfolder,w90basis,gwcor,"band structure")
 	!$omp parallel do default(shared) private(j,i,kp,kx,ky,kz,eigv,autovetores,ovptb,spx,spy,spz,lco)	
 	do j=1,(nks/2)*nkpts
 
@@ -225,7 +228,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 
 			
 			ebands(i,j,1) = kp
-			ebands(i,j,2) = eigv(i)
+			ebands(i,j,2) = eigv(i) + gwcor(i)
 			ebands(i,j,3) = real(spx)
 			ebands(i,j,4) = real(spy)
 			ebands(i,j,5) = real(spz)						

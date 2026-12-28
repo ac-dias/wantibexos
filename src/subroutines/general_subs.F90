@@ -830,3 +830,49 @@ function fermidisteh(ec,ev,temp) !distribuição fermi-dirac -> fv-fc
 end function fermidisteh
 
 
+
+! set by wtb_main: GW_MESH= T or GW_MESH_USE= T
+module gwcor_mod
+	implicit none
+	logical :: gwcor_on = .false.
+end module gwcor_mod
+
+! G0W0 quasi-particle correction per band, read from <outputfolder>gw_qp_energy_cor_avg.dat
+! (written by s_gw_mesh: one header line, one line per band). Zero unless gwcor_on and the file exists.
+! Add it to the energies only after the optical vertex, which takes the DFT energies.
+subroutine gwcor_read(outputfolder,w90basis,gwcor,label)
+	use gwcor_mod, only: gwcor_on
+	implicit none
+
+	character(len=*),intent(in) :: outputfolder,label
+	integer,intent(in) :: w90basis
+	real,intent(out) :: gwcor(w90basis)
+
+	integer :: unit,ios,i
+	logical :: found,logopen
+
+	gwcor = 0.0
+	if (.not. gwcor_on) return
+	inquire(file=trim(outputfolder)//"gw_qp_energy_cor_avg.dat",exist=found)
+	if (.not. found) then
+		! log.dat (unit 2077) is open on rank 0 only
+		inquire(unit=2077,opened=logopen)
+		if (logopen) write(2077,'(A)') " WARNING: file "//trim(outputfolder)//"gw_qp_energy_cor_avg.dat does not exist, "//&
+			"G0W0 correction was NOT applied in "//label
+		return
+	end if
+
+	open(newunit=unit,file=trim(outputfolder)//"gw_qp_energy_cor_avg.dat",status='old',action='read',iostat=ios)
+	if (ios .ne. 0) stop "Error opening gw_qp_energy_cor_avg.dat"
+	read(unit,*,iostat=ios)
+	do i=1,w90basis
+		if (ios .eq. 0) read(unit,*,iostat=ios) gwcor(i)
+	end do
+	if (ios .ne. 0) stop "Error reading gw_qp_energy_cor_avg.dat: one line per band is required"
+	close(unit)
+
+	! log.dat (unit 2077) is open on rank 0 only
+	inquire(unit=2077,opened=logopen)
+	if (logopen) write(2077,*) "G0W0 correction applied in ",label
+
+end subroutine gwcor_read

@@ -9,6 +9,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 	implicit none
 
+	real,allocatable,dimension(:) :: gwcor !G0W0 correction per band
 	integer :: i,j,k,erro
 	real,parameter :: pi=acos(-1.)
 	complex,parameter :: imag=cmplx(0.0,1.0)
@@ -205,6 +206,8 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 	edos0= huge(edos0)
 	edosf= -huge(edosf)
+	allocate(gwcor(w90basis))
+	call gwcor_read(outputfolder,w90basis,gwcor,"DOS")
 
 	!$omp parallel do default(shared) &
 	!$omp& private(j,i,kx,ky,kz,eigv,autovetores,ovptb,spinx,spiny,spinz,cup,cdown,tdos,wdos) &
@@ -230,6 +233,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 		call eigsys(nthreads,dft,systype,scs,exc,nocpj(j),ffactor,kx,ky,kz,w90basis,nvec,rlat,rvec,hopmatrices,&
 		    ihopmatrices,ovp,efermi,eigv,autovetores,nocpf,fermishift,mag)
+		eigv = eigv + gwcor
 
 #ifdef MKL
 		call MKL_SET_NUM_THREADS(nthreads)
@@ -246,16 +250,16 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 		       		    
 		    
 
-		if (eigv(1) .lt. edos0 ) then
+		if (minval(eigv) .lt. edos0 ) then
 		
-			edos0 = eigv(1)
+			edos0= minval(eigv)
 			
 		end if
 		
 		
-		if (eigv(w90basis) .gt. edosf ) then
+		if (maxval(eigv) .gt. edosf ) then
 		
-			edosf = eigv(w90basis)
+			edosf= maxval(eigv)
 			
 		end if		
 
