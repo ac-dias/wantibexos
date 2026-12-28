@@ -53,6 +53,7 @@ GW_FREQ= "ppm"         # one plasmon pole per q (Godby-Needs), NOMEGA and OMEGAM
 GW_PPM_OMEGA= 20.0     # ppm: imaginary frequency (eV) of the second fit point; check convergence
 GW_FREQ= "mpa"         # GW_NPOLES= poles per q (MPA, Phys. Rev. B 104, 115157), check convergence
 GW_NPOLES= 8           # mpa: Pi0 at 2*GW_NPOLES complex frequencies up to OMEGAMAX (default 8)
+NOCP_ONLY= F           # T: GW correction only on the occupied states, 0 eV on the unoccupied ones
 ```
 
 With `ppm` the Pi0 and W0 files have two rows per q, at frequency 0 and at i*GW_PPM_OMEGA, and very small

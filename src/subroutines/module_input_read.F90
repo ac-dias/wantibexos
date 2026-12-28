@@ -517,6 +517,7 @@ module input_variables
 	character(len=4) :: gwfreq	! full: frequency integral; ppm: plasmon-pole model
 	real :: ppmomega	! GW_FREQ= ppm: imaginary frequency (eV) of the second fit point
 	integer :: gwnpoles	! GW_FREQ= mpa: number of poles per q
+	logical :: nocponly	! NOCP_ONLY=: GW correction only on the occupied states
 	
 	
 
@@ -732,6 +733,7 @@ subroutine input_read
 	efmassalgo = "an"
 	projalgo = "lowdin"
 	selfxonly = .false.
+	nocponly = .false.
 	
 	nomega = 300
 	omegamax = 150
@@ -1331,6 +1333,12 @@ subroutine input_read
 
 		read(b,*) smegw 
 		
+	case ("NOCP_ONLY=")
+
+		
+		read(b,*) nocponly
+
+		
 	case ("SELF_X_ONLY=")
 
 		read(b,*) selfxonly
@@ -1396,13 +1404,14 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 		     bsehamwrite,bsehamread,bsehamfile,&
 		     muf,btemp,klat,elft,hlft,smeboltz,ni,ns,edielgw,coultypegw,&
 		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,&
-		     rnmgw,gwalgo)
+		     rnmgw,gwalgo,&
+		     gwmem,gwfreq,ppmomega,gwnpoles,nocponly)
 #ifdef MPI
         use mpi
 #endif
 	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates, &
 				   gwcorflag,efmassalgo,projalgo,bsecenterfile,bseff,bsefffile, &
-				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype,bsermatkey,gwmem,gwfreq,ppmomega,gwnpoles
+				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype,bsermatkey
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
 	integer :: unitout
@@ -1479,7 +1488,10 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	logical :: gwmesh, gwbnd
 	logical :: gwmeshuse, gwbnduse
 	logical :: gwbsebnd
-	logical :: selfxonly
+	logical :: selfxonly,nocponly
+	real :: gwmem,ppmomega
+	character(len=4) :: gwfreq
+	integer :: gwnpoles
 	
 	integer :: nomega
 	real :: omegamax
@@ -1678,6 +1690,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A9,F8.4)") "SIGMA_GW= ", smegw	
 	write(unitout,"(A16,A5)") "COULOMB_POT_GW= ",coultypegw
 	write(unitout,"(A13,L1)") "SELF_X_ONLY= ",selfxonly
+	write(unitout,"(A11,L1)") "NOCP_ONLY= ",nocponly
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR GW COULOMB POTENTIALS"
 	write(unitout,*)

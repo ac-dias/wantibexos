@@ -112,7 +112,8 @@ use bse_q_optics, only: rmn_check_centres
 		     bsehamwrite,bsehamread,bsehamfile,&
 		     muf,btemp,klat,elft,hlft,smeboltz,ni,ns,edielgw,coultypegw,&
 		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,&
-		     rnmgw,gwalgo)
+		     rnmgw,gwalgo,&
+		     gwmem,gwfreq,ppmomega,gwnpoles,nocponly)
 		     
    
 
@@ -141,7 +142,7 @@ use bse_q_optics, only: rmn_check_centres
                        
 	 call sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 		       exc,mshift,coultypegw,nocpf,fermishift,dft,mag,&
-		       nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem,gwfreq,ppmomega,gwnpoles)                                               
+		       nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem,gwfreq,ppmomega,gwnpoles,nocponly)                                               
 	
 	 if (Node == 0) then
 	  write(2077,*) "G0W0 finished"

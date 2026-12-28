@@ -6,7 +6,7 @@
 ! The i points are divided between the MPI ranks; rank 0 reads the Hamiltonian and writes
 subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 		    exc,mshift,coultypegw,nocpf,fermishift,dft,mag,&
-		    nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem,gwfreq,ppmomega,gwnpoles)
+		    nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem,gwfreq,ppmomega,gwnpoles,nocponly)
 
 	use omp_lib
 	use hamiltonian_input_variables
@@ -30,6 +30,7 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	real :: omegamax
 	character(len=5) :: sysdim
 	logical :: selfxonly
+	logical :: nocponly	! correction only on the occupied states, zero on the others
 	real :: rnmgw
 	character(len=6) :: gwalgo
 	real :: gwmem
@@ -119,6 +120,7 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	if (gwfreq .eq. 'ppm') write(300,*) 'GW_PPM_OMEGA:',ppmomega
 	if (gwfreq .eq. 'mpa') write(300,*) 'GW_NPOLES:',gwnpoles
 	write(300,*) 'SELF_X_ONLY:',selfxonly
+	write(300,*) 'NOCP_ONLY:',nocponly
 	write(300,*) 'KTOL_GW:', ktolgw
 	write(300,*) 'RNM_GW:', rnmgw
 	write(300,*)
@@ -667,7 +669,7 @@ contains
 		vq = gw_vq(coultypegw,kpt(iq,:),kpt(k,:),edielgw,rlat,ngrid,ktolgw)
 
 		do l=1,nocpk(k)
-			do n=1,w90basis
+			do n=1,merge(nocpk(iq),w90basis,nocponly)
 				selfxd(n,iq) = selfxd(n,iq) - real(waux,8)*vq*m(n,l,k)
 			end do
 		end do
@@ -696,13 +698,18 @@ contains
 	integer,intent(in) :: ik
 	real,intent(in) :: m(w90basis,w90basis,nkpt)
 
-	integer :: q,n,l,w,iqt
+	integer :: q,n,l,w,iqt,nmax
 	real :: em,en,domega,auxself2
 	complex :: auxself1
 	integer :: nw
 	real :: wim(nomega),node(nomega)
 	complex(kind=8) :: s1,sc(w90basis)
 	real(kind=8) :: s2,dsc(w90basis)
+
+	! states of kpt(ik) that get a correction; l still runs over all the states
+
+	nmax = merge(nocpk(ik),w90basis,nocponly)
+
 
 	sc = 0d0
 	dsc = 0d0
@@ -724,7 +731,7 @@ contains
 
 					em = keigv(q,l)
 
-					do n=1,w90basis
+					do n=1,nmax
 
 						call gw_pole_self(fermishift,keigv(ik,n),em,mpaom(iqt,w),mpar(iqt,w),smegw,s1,s2)
 
@@ -768,7 +775,7 @@ contains
 
 		do l=1,w90basis
 			em = keigv(q,l)
-			do n=1,w90basis
+			do n=1,nmax
 				en = keigv(ik,n)
 				s1 = 0d0
 				s2 = 0d0
