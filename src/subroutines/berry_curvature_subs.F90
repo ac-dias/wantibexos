@@ -177,9 +177,9 @@ subroutine berryct2(dft,systype,exc,mag,eshift,nocp,kx,ky,kz,ffactor,w90basis,nv
 			end do
 
 			berryaux = (energias(n)-energias(i))**2
-			bxy = bxy + 2.*((v(1)*conjg(v(2)))/berryaux)
-			bxz = bxz + 2.*((v(1)*conjg(v(3)))/berryaux)
-			byz = byz + 2.*((v(2)*conjg(v(3)))/berryaux)
+			bxy = bxy - 2.*((v(1)*conjg(v(2)))/berryaux)
+			bxz = bxz - 2.*((v(1)*conjg(v(3)))/berryaux)
+			byz = byz - 2.*((v(2)*conjg(v(3)))/berryaux)
 
 		end do
 	end do
