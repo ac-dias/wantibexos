@@ -110,7 +110,7 @@ use bse_q_optics, only: rmn_check_centres
 		     dk,nocpf,fermishift,bsealgo,bsekpathmpi,bsekpathcheckpoint,bsekpathcheckpointfile,spintxt, &
 		     meshgen,exc,mag,boltz,nmu,nsteps,mu0,&
 		     bsehamwrite,bsehamread,bsehamfile,&
-		     muf,btemp,klat,elft,hlft,smeboltz,ni,ns,edielgw,r0gw,lcgw,ezgw,wgw,coultypegw,&
+		     muf,btemp,klat,elft,hlft,smeboltz,ni,ns,edielgw,coultypegw,&
 		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,&
 		     rnmgw,gwalgo)
 		     
@@ -140,7 +140,7 @@ use bse_q_optics, only: rmn_check_centres
 
                        
 	 call sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
-		       exc,mshift,coultypegw,ezgw,wgw,r0gw,lcgw,nocpf,fermishift,dft,mag,&
+		       exc,mshift,coultypegw,nocpf,fermishift,dft,mag,&
 		       nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem)                                               
 	
 	 if (Node == 0) then

@@ -45,6 +45,9 @@ GW_MEM= 8.0           # only for hybrid (default 4)
 `N` is the number of orbitals and `nk = NGX*NGY*NGZ`. All three also keep two index tables of
 8 nk**2 bytes per rank.
 
+`COULOMB_POT_GW=` accepts only the three-dimensional potentials: `V3D`, `V3DA` (default), `V3DT`,
+`V3DT2` and `V3DL`.
+
 BSE Hamiltonian restart
 -----------------------
 

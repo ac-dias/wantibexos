@@ -21,7 +21,7 @@ end function
 
 
 
-subroutine w0coul(qpt,nomega,rlat,ngrid,nk,coultype,ediel,lc,ez,w,r0,tolr,pol,vqa,w0)  !given W0 (Coulomb interaction) for a given q for all w-freq
+subroutine w0coul(qpt,nomega,rlat,ngrid,nk,coultype,ediel,tolr,pol,vqa,w0)  !given W0 (Coulomb interaction) for a given q for all w-freq
 
 	implicit none
 	integer :: nomega,i
@@ -35,89 +35,12 @@ subroutine w0coul(qpt,nomega,rlat,ngrid,nk,coultype,ediel,lc,ez,w,r0,tolr,pol,vq
 	real :: vq
 	real :: tolr
 	real,dimension(3) :: ediel
-	real :: lc,ez,w,r0
 	
-	real :: v2dkgw,vcoulgw,v3dielgw,v2dgw,v2dielgw,v2dtgw,vcoulgwt
-	real :: v0dtgw,v2dt2gw,v2drkgw,v2dohonogw,v1dtgw,v1dgw,v1dielgw
-	real :: v3davggw,v2dtavggw
+	real :: gw_vq
 	
 	v0 = 0.0
 	
-	select case (coultype)
-
-	case("V2DK")
-
-		vq= v2dkgw(qpt,v0,ediel,rlat,ngrid,lc,tolr)
-
-	case("V3D")
-
-		vq= vcoulgw(qpt,v0,rlat,ngrid,tolr)
-		
-	case("V3DA")
-
-		vq= v3davggw(qpt,v0,ngrid,rlat,tolr)		
-		
-	case("V3DT")
-
-		vq= vcoulgwt(qpt,v0,rlat,ngrid,tolr)		
-
-	case("V3DL")
-
-		vq= v3dielgw(qpt,v0,ediel,rlat,ngrid,tolr)
-		
-	case("V2D")
-
-		vq= v2dgw(qpt,v0,rlat,ngrid,tolr)
-
-	case("V2DL")
-
-		vq= v2dielgw(qpt,v0,ediel,rlat,ngrid,tolr)		
-
-	case("V2DT")
-
-		vq= v2dtgw(qpt,v0,ngrid,rlat,tolr)
-		
-	case("V2DTA")
-
-		vq= v2dtavggw(qpt,v0,ngrid,rlat,tolr)		
-
-	case("V2DT2")
-
-		vq= v2dt2gw(qpt,v0,ngrid,rlat,lc,tolr)
-		
-	case("V2DOH")
-
-		vq= v2dohonogw(qpt,v0,ngrid,rlat,ediel,w,ez,tolr)
-		
-	case("V2DRK")
-
-		vq= v2drkgw(qpt,v0,ngrid,rlat,ediel,lc,ez,w,r0,tolr)
-		
-	case("V1D")
-	
-		vq= v1dgw(qpt,v0,ngrid,rlat,lc,tolr)
-		
-		
-	case("V1DL")
-	
-		vq= v1dielgw(qpt,v0,ngrid,rlat,lc,ediel,tolr)
-						
-		
-	case("V1DT")
-	
-		vq= v1dtgw(qpt,v0,ngrid,rlat,tolr,lc)	
-				
-
-	case("V0DT")
-
-		vq= v0dtgw(qpt,v0,ngrid,rlat,tolr)
-
-	case default
-
-		write(*,*) "Wrong Coulomb Potential"
-		STOP
-
-	end select
+	vq= gw_vq(coultype,qpt,v0,ediel,rlat,ngrid,tolr)
 	
 	do i=1,nomega
 	
@@ -302,7 +225,7 @@ subroutine gw_pair_energies(nthreads,dft,exc,nocpf,fermishift,mag,ngrid,mshift,n
 end subroutine gw_pair_energies
 
 ! bare Coulomb potential of COULOMB_POT_GW= between two k points
-function gw_vq(coultype,kpt1,kpt2,ediel,rlat,ngrid,lc,ez,w,r0,tolr) result(vq)
+function gw_vq(coultype,kpt1,kpt2,ediel,rlat,ngrid,tolr) result(vq)
 
 	implicit none
 
@@ -310,87 +233,36 @@ function gw_vq(coultype,kpt1,kpt2,ediel,rlat,ngrid,lc,ez,w,r0,tolr) result(vq)
 	real,dimension(3) :: kpt1,kpt2,ediel
 	real,dimension(3,3) :: rlat
 	integer,dimension(3) :: ngrid
-	real :: lc,ez,w,r0,tolr
+	real :: tolr
 	real :: vq
 
-	real :: v2dkgw,vcoulgw,v3dielgw,v2dgw,v2dielgw,v2dtgw,vcoulgwt,vcoulgwt2
-	real :: v0dtgw,v2dt2gw,v2drkgw,v2dohonogw,v1dtgw,v1dgw,v1dielgw,v3davggw,v2dtavggw
+	real :: vcoulgw,v3dielgw,vcoulgwt,vcoulgwt2,v3davggw
 
 	select case (coultype)
-
-	case("V2DK")
-
-		vq= v2dkgw(kpt1,kpt2,ediel,rlat,ngrid,lc,tolr)
 
 	case("V3D")
 
 		vq= vcoulgw(kpt1,kpt2,rlat,ngrid,tolr)
-		
+
 	case("V3DA")
 
-		vq= v3davggw(kpt1,kpt2,ngrid,rlat,tolr)		
+		vq= v3davggw(kpt1,kpt2,ngrid,rlat,tolr)
 
 	case("V3DT")
 
 		vq= vcoulgwt(kpt1,kpt2,rlat,ngrid,tolr)
-		
+
 	case("V3DT2")
 
-		vq= vcoulgwt2(kpt1,kpt2,rlat,ngrid,tolr)			
+		vq= vcoulgwt2(kpt1,kpt2,rlat,ngrid,tolr)
 
 	case("V3DL")
 
 		vq= v3dielgw(kpt1,kpt2,ediel,rlat,ngrid,tolr)
-		
-	case("V2D")
-
-		vq= v2dgw(kpt1,kpt2,rlat,ngrid,tolr)
-
-	case("V2DL")
-
-		vq= v2dielgw(kpt1,kpt2,ediel,rlat,ngrid,tolr)		
-
-	case("V2DT")
-
-		vq= v2dtgw(kpt1,kpt2,ngrid,rlat,tolr)
-		
-	case("V2DTA")
-
-		vq= v2dtavggw(kpt1,kpt2,ngrid,rlat,tolr)		
-
-	case("V2DT2")
-
-		vq= v2dt2gw(kpt1,kpt2,ngrid,rlat,lc,tolr)
-		
-	case("V2DOH")
-
-		vq= v2dohonogw(kpt1,kpt2,ngrid,rlat,ediel,w,ez,tolr)
-		
-	case("V2DRK")
-
-		vq= v2drkgw(kpt1,kpt2,ngrid,rlat,ediel,lc,ez,w,r0,tolr)
-		
-	case("V1D")
-	
-		vq= v1dgw(kpt1,kpt2,ngrid,rlat,lc,tolr)
-		
-		
-	case("V1DL")
-	
-		vq= v1dielgw(kpt1,kpt2,ngrid,rlat,lc,ediel,tolr)		
-		
-	case("V1DT")
-	
-		vq= v1dtgw(kpt1,kpt2,ngrid,rlat,tolr,lc)	
-				
-
-	case("V0DT")
-
-		vq= v0dtgw(kpt1,kpt2,ngrid,rlat,tolr)
 
 	case default
 
-		write(*,*) "Wrong Coulomb Potential"
+		write(*,*) "Wrong COULOMB_POT_GW: "//trim(coultype)//" (GW accepts V3D, V3DA, V3DT, V3DT2, V3DL)"
 		STOP
 
 	end select

@@ -89,10 +89,6 @@ call MPI_BCAST(ns,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 
 call MPI_BCAST(omegamax,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 
-call MPI_BCAST(ezgw,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
-call MPI_BCAST(wgw,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
-call MPI_BCAST(lcgw,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
-call MPI_BCAST(r0gw,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(edielgw,3,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(ktolgw,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(smegw,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)

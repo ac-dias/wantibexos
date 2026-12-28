@@ -5,7 +5,7 @@
 !   normal - none, each one is computed again in the second pass
 ! The i points are divided between the MPI ranks; rank 0 reads the Hamiltonian and writes
 subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
-		    exc,mshift,coultypegw,ezgw,wgw,r0gw,lcgw,nocpf,fermishift,dft,mag,&
+		    exc,mshift,coultypegw,nocpf,fermishift,dft,mag,&
 		    nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem)
 
 	use omp_lib
@@ -23,7 +23,6 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	real :: exc
 	real,dimension(3) :: mshift,mag
 	character(len=5) :: coultypegw
-	real :: ezgw,wgw,r0gw,lcgw
 	integer :: nocpf
 	real :: fermishift
 	character(len=1) :: dft
@@ -258,7 +257,7 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 
 	!$omp parallel do default(shared) private(i)
 	do i=1,nkpt
-		call w0coul(kpt(i,:),nomega,rlat,ngrid,nkpt,coultypegw,edielgw,lcgw,ezgw,wgw,r0gw,ktolgw,&
+		call w0coul(kpt(i,:),nomega,rlat,ngrid,nkpt,coultypegw,edielgw,ktolgw,&
 			    pol(i,:),vqa(i,:),w0(i,:))
 	end do
 	!$omp end parallel do
@@ -389,25 +388,25 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	
 	!estimating GW gap
 	
-	write(300,*)
-	write(300,*)"QP Eigenvalues and Eigenvectors in k-mesh calculated"	
-	write(300,*)
+	!write(300,*)
+	!write(300,*)"QP Eigenvalues and Eigenvectors in k-mesh calculated"	
+	!write(300,*)
 	
-	call gapfinder(w90basis,nkpt,nocpk,encor,nkc,nkv,nkgap,gap,cbm,vbm)
+	!call gapfinder(w90basis,nkpt,nocpk,encor,nkc,nkv,nkgap,gap,cbm,vbm)
 	
-	write(300,*) "G0W0 QP fundamental band gap (eV):",cbm-vbm
-	write(300,*) "G0W0 QP direct band gap (eV):",gap
-	write(300,*)
-	write(300,*)
-	write(300,*)"G0W0 QP kpoint cbm"
-	write(300,"(3E18.8)")kpt(nkc,1),kpt(nkc,2),kpt(nkc,3)
-	write(300,*)	
-	write(300,*)"G0W0 QP kpoint vbm"
-	write(300,"(3E18.8)")kpt(nkv,1),kpt(nkv,2),kpt(nkv,3)
-	write(300,*)		 
-	write(300,*)"G0W0 QP kpoint direct band gap"
-	write(300,"(3E18.8)")kpt(nkgap,1),kpt(nkgap,2),kpt(nkgap,3)	
-	call flush(300)	
+	!write(300,*) "G0W0 QP fundamental band gap (eV):",cbm-vbm
+	!write(300,*) "G0W0 QP direct band gap (eV):",gap
+	!write(300,*)
+	!write(300,*)
+	!write(300,*)"G0W0 QP kpoint cbm"
+	!write(300,"(3E18.8)")kpt(nkc,1),kpt(nkc,2),kpt(nkc,3)
+	!write(300,*)	
+	!write(300,*)"G0W0 QP kpoint vbm"
+	!write(300,"(3E18.8)")kpt(nkv,1),kpt(nkv,2),kpt(nkv,3)
+	!write(300,*)		 
+	!write(300,*)"G0W0 QP kpoint direct band gap"
+	!write(300,"(3E18.8)")kpt(nkgap,1),kpt(nkgap,2),kpt(nkgap,3)	
+	!call flush(300)	
 	
 	
 	write(305,*) w90basis
@@ -454,25 +453,25 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 
 	!estimating GW gap
 	
-	write(300,*)
-	write(300,*)"QP Eigenvalues and Eigenvectors renormalized in k-mesh calculated"	
-	write(300,*)
+	!write(300,*)
+	!write(300,*)"QP Eigenvalues and Eigenvectors renormalized in k-mesh calculated"	
+	!write(300,*)
 	
-	call gapfinder(w90basis,nkpt,nocpk,encor,nkc,nkv,nkgap,gap,cbm,vbm)
+	!call gapfinder(w90basis,nkpt,nocpk,encor,nkc,nkv,nkgap,gap,cbm,vbm)
 	
-	write(300,*) "G0W0 QP fundamental band gap (eV):",cbm-vbm
-	write(300,*) "G0W0 QP direct band gap (eV):",gap
-	write(300,*)
-	write(300,*)
-	write(300,*)"G0W0 QP kpoint cbm"
-	write(300,"(3E18.8)")kpt(nkc,1),kpt(nkc,2),kpt(nkc,3)
-	write(300,*)	
-	write(300,*)"G0W0 QP kpoint vbm"
-	write(300,"(3E18.8)")kpt(nkv,1),kpt(nkv,2),kpt(nkv,3)
-	write(300,*)		 
-	write(300,*)"G0W0 QP kpoint direct band gap"
-	write(300,"(3E18.8)")kpt(nkgap,1),kpt(nkgap,2),kpt(nkgap,3)	
-	call flush(300)	
+	!write(300,*) "G0W0 QP fundamental band gap (eV):",cbm-vbm
+	!write(300,*) "G0W0 QP direct band gap (eV):",gap
+	!write(300,*)
+	!write(300,*)
+	!write(300,*)"G0W0 QP kpoint cbm"
+	!write(300,"(3E18.8)")kpt(nkc,1),kpt(nkc,2),kpt(nkc,3)
+	!write(300,*)	
+	!write(300,*)"G0W0 QP kpoint vbm"
+	!write(300,"(3E18.8)")kpt(nkv,1),kpt(nkv,2),kpt(nkv,3)
+	!write(300,*)		 
+	!write(300,*)"G0W0 QP kpoint direct band gap"
+	!write(300,"(3E18.8)")kpt(nkgap,1),kpt(nkgap,2),kpt(nkgap,3)	
+	!call flush(300)	
 							
 	deallocate(encor)
 	
@@ -532,7 +531,7 @@ contains
 
 	do k=1,nkpt
 
-		vq = gw_vq(coultypegw,kpt(iq,:),kpt(k,:),edielgw,rlat,ngrid,lcgw,ezgw,wgw,r0gw,ktolgw)
+		vq = gw_vq(coultypegw,kpt(iq,:),kpt(k,:),edielgw,rlat,ngrid,ktolgw)
 
 		do l=1,nocpk(k)
 			do n=1,w90basis

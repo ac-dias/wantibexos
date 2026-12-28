@@ -509,7 +509,6 @@ module input_variables
 	real :: omegamax
 	
 	character(len=5) :: coultypegw
-	real :: ezgw,wgw,lcgw,r0gw
 	real,dimension(3) :: edielgw
 	real :: ktolgw,smegw
 	real :: rnmgw
@@ -740,10 +739,6 @@ subroutine input_read
 	edielgw(1) = 1.0
 	edielgw(2) = 1.0
 	edielgw(3) = 1.0
-	ezgw = 1.0
-	wgw = 0.0
-	lcgw = 1.0
-	r0gw = 1.0
 	ktolgw = 0.001
 	rnmgw = 0.04
 	gwalgo = "fast"
@@ -1286,22 +1281,6 @@ subroutine input_read
 
 		read(b,*) edielgw(3)
 		
-	case ("R_0_GW=")
-	
-		read(b,*) r0gw	
-	
-	case ("LC_GW=")
-	
-		read(b,*) lcgw	
-	
-	case ("EDIEL_Z_GW=")
-	
-		read(b,*) ezgw
-	
-	case ("W_COUL_GW=")
-	
-		read(b,*) wgw
-		
 	case ("COULOMB_POT_GW=")
 
 		coultypegw = b	
@@ -1384,7 +1363,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 		     dk,nocpf,fermishift,bsealgo,bsekpathmpi,bsekpathcheckpoint,bsekpathcheckpointfile,spintxt,meshgen,exc,&
 		     mag,boltz,nmu,nsteps,mu0,&
 		     bsehamwrite,bsehamread,bsehamfile,&
-		     muf,btemp,klat,elft,hlft,smeboltz,ni,ns,edielgw,r0gw,lcgw,ezgw,wgw,coultypegw,&
+		     muf,btemp,klat,elft,hlft,smeboltz,ni,ns,edielgw,coultypegw,&
 		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,&
 		     rnmgw,gwalgo)
 #ifdef MPI
@@ -1476,7 +1455,6 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	
 	character(len=5) :: coultypegw
 	character(len=6) :: gwalgo	
-	real :: ezgw,wgw,lcgw,r0gw
 	real,dimension(3) :: edielgw
 	real :: ktolgw,smegw	
 	real :: rnmgw	
@@ -1669,10 +1647,6 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR GW COULOMB POTENTIALS"
 	write(unitout,*)
-	write(unitout,"(A12,F8.4)") "EDIEL_Z_GW= ",ezgw
-	write(unitout,"(A11,F8.4)") "W_COUL_GW= ",wgw
-	write(unitout,"(A7,F8.4)") "LC_GW= ",lcgw
-	write(unitout,"(A8,F8.4)") "R_0_GW= ",r0gw
 	write(unitout,"(A12,F8.4)") "EDIEL_T_GW= ", edielgw(1)
 	write(unitout,"(A12,F8.4)") "EDIEL_B_GW= ", edielgw(3)
 	write(unitout,"(A10,F8.4)") "EDIEL_GW= ", edielgw(2)			
