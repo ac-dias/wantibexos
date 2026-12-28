@@ -42,6 +42,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	
 	real :: deltaen
 	real :: sumdos
+	real(kind=8) :: acc
 
 	real :: spinf
 	
@@ -412,6 +413,16 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	awdos = spinf*awdos
 	
 	do i=1,int(numdos)
+
+		! integrated DOS up to en(i): each Gaussian integrates to an error function, so the value does not
+		! depend on the energy grid and nothing below the first grid point is lost
+		acc = 0.0d0
+		!$omp parallel do default(shared) private(j) reduction(+:acc)
+		do j=1,ndim
+			acc = acc + dble(res(j,2))*0.5d0*(1.0d0+erf((dble(en(i))-dble(res(j,1)))/(sqrt(2.0d0)*dble(sme))))
+		end do
+		!$omp end parallel do
+		sumdos = real(dble(spinf)*acc/(dble(ngrid(1))*dble(ngrid(2))*dble(ngrid(3))))
 	
 		if ( systype .eq. "NP" ) then
 	
@@ -423,15 +434,6 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 		end if
 		
-		if (i .eq. 1) then
-		
-		sumdos= sumdos 
-		
-		else
-		
-		sumdos= sumdos + (deltaen*(atdos(i-1)+atdos(i))*0.5)
-		
-		end if
 	
 	end do
 
