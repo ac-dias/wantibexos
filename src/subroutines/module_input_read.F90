@@ -97,6 +97,9 @@ subroutine hamiltonian_nort_input_read(unidade,inputfile)
 	
 	ffactor = 1  	
     	
+	! the unit is free for the next tool: reopening it would keep the position at the end
+	close(unidade)
+
 end subroutine hamiltonian_nort_input_read
 
 subroutine params_format_check(inputfile)
@@ -391,6 +394,9 @@ subroutine hamiltonian_input_read(unidade,inputfile)
 	end do
 	
 	deallocate(rveci)
+
+	! the unit is free for the next tool: reopening it would keep the position at the end
+	close(unidade)
 
 end subroutine hamiltonian_input_read
 

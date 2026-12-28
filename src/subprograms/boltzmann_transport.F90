@@ -333,6 +333,7 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
    	deallocate(autovetores,autovalores)
    	deallocate(elvel)
    	deallocate(ovp)
+   	deallocate(rvec,hopmatrices,ihopmatrices,ffactor)
    	
    	allocate(mu(nmu))
    	allocate(sij(nmu,3),sijaux(nmu,3))

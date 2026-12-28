@@ -174,6 +174,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	end do
 
 	end if
+	close(203)
 
 
 
