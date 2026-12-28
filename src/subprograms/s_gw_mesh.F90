@@ -54,7 +54,7 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 
 	real,allocatable,dimension(:) :: omega,eaux,selfxavg,znkavg
 	complex,allocatable,dimension(:,:) :: vaux,kovp
-	real,allocatable,dimension(:,:) :: kpt,keigv,ebands,peig,meig,vqa
+	real,allocatable,dimension(:,:) :: kpt,keigv,ebands,qpt,vqa
 	real,allocatable,dimension(:,:) :: selfx,znk,eigcor,eigcoravg,encor,encoravg
 	complex,allocatable,dimension(:,:) :: pol,w0,selfc
 	complex,allocatable,dimension(:) :: selfcavg
@@ -64,7 +64,9 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	real(kind=8),allocatable,dimension(:,:) :: selfxd
 	complex(kind=8),allocatable,dimension(:,:) :: pold
 	integer,allocatable,dimension(:) :: nocpk
-	integer,allocatable,dimension(:,:) :: ipq,imq
+	integer,allocatable,dimension(:,:) :: imq
+	integer,dimension(3) :: id,jd
+	complex(kind=8),allocatable,dimension(:,:) :: pth	! Pi summed by one thread
 
 	root = kdist_root()
 
@@ -205,10 +207,17 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	call flush(300)
 	end if
 
-	!energies at kpt(i)+kpt(j) and kpt(i)-kpt(j)
-	allocate(peig(nkpt,w90basis),meig(nkpt,w90basis),ipq(nkpt,nkpt),imq(nkpt,nkpt))
-	if (.not. selfxonly) call gw_pair_energies(nthreads,dft,exc,nocpf,fermishift,mag,ngrid,mshift,&
-						    nkpt,peig,meig,ipq,imq)
+	!momentum transfers: unshifted mesh; imq(i,j) is the index of kpt(i)-kpt(j)
+	allocate(qpt(nkpt,3),imq(nkpt,nkpt))
+	call monhkhorst_pack(ngrid(1),ngrid(2),ngrid(3),0.0*mshift,rlat(1,:),rlat(2,:),rlat(3,:),qpt)
+	do j=1,nkpt
+		jd = (/ (j-1)/(ngrid(2)*ngrid(3)), mod((j-1)/ngrid(3),ngrid(2)), mod(j-1,ngrid(3)) /)
+		do i=1,nkpt
+			id = (/ (i-1)/(ngrid(2)*ngrid(3)), mod((i-1)/ngrid(3),ngrid(2)), mod(i-1,ngrid(3)) /)
+			imq(i,j) = dot_product(modulo(id-jd,ngrid),(/ ngrid(2)*ngrid(3), ngrid(3), 1 /)) + 1
+		end do
+	end do
+
 	call gw_blas_threads(1)
 
 	!rows of overlaps kept in memory by this rank
@@ -246,21 +255,26 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	selfxd = 0d0
 	pold = 0d0
 
-	!$omp parallel default(shared) private(il,i,row)
+	!$omp parallel default(shared) private(il,i,row,pth)
 	allocate(row(w90basis,w90basis,merge(nkpt,0,nloc > nkeep)))
+	allocate(pth(nkpt,npol))
+	pth = 0d0
 	!$omp do schedule(dynamic)
 	do il=1,nloc
 		i = kfirst+il-1
 		if (il .le. nkeep) then
 			call gw_overlap_row(dft,w90basis,nkpt,i,vec,svec,mm(:,:,:,il))
-			call gw_x_pol(i,mm(:,:,:,il))
+			call gw_x_pol(i,mm(:,:,:,il),pth)
 		else
 			call gw_overlap_row(dft,w90basis,nkpt,i,vec,svec,row)
-			call gw_x_pol(i,row)
+			call gw_x_pol(i,row,pth)
 		end if
 	end do
 	!$omp end do
-	deallocate(row)
+	!$omp critical (gw_pol_sum)
+	pold = pold + pth
+	!$omp end critical (gw_pol_sum)
+	deallocate(row,pth)
 	!$omp end parallel
 
 	call kdist_sum_d(selfxd,size(selfxd))
@@ -291,7 +305,7 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 
 	!$omp parallel do default(shared) private(i)
 	do i=1,nkpt
-		call w0coul(kpt(i,:),npol,rlat,ngrid,nkpt,coultypegw,edielgw,ktolgw,&
+		call w0coul(qpt(i,:),npol,rlat,ngrid,nkpt,coultypegw,edielgw,ktolgw,&
 			    pol(i,:),vqa(i,:),w0(i,:))
 	end do
 	!$omp end parallel do
@@ -309,7 +323,7 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	write(303,*)
 
 	do i=1,nkpt
-		write(303,*) '#kpt n:',i,kpt(i,1),kpt(i,2),kpt(i,3)
+		write(303,*) '#kpt n:',i,qpt(i,1),qpt(i,2),qpt(i,3)
 		write(303,*) '#Omega Re(Pi0(q,omega)) Im(Pi0(q,omega)) V(q) Re(W0(q,omega)) Im(W0(q,omega))'
 		write(303,*)
 		do j=1,npol
@@ -434,7 +448,7 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	end if
 
 	call gw_blas_threads(nthreads)
-	deallocate(mm,vec,svec,keigv,peig,meig,ipq,imq,ovp)
+	deallocate(mm,vec,svec,keigv,qpt,imq,ovp)
 
 	if (root) then
 
@@ -639,7 +653,8 @@ contains
 
 	! exchange self-energy of the states of kpt(iq) and polarization at q = kpt(iq), from
 	! the overlaps m(band of kpt(iq), band of kpt(k), k)
-	subroutine gw_x_pol(iq,m)
+	subroutine gw_x_pol(iq,m,pth)
+	complex(kind=8),intent(inout) :: pth(nkpt,npol)
 
 	integer,intent(in) :: iq
 	real,intent(in) :: m(w90basis,w90basis,nkpt)
@@ -661,11 +676,11 @@ contains
 
 		do l=1,w90basis
 			do n=1,w90basis
-				df = enocp(fermishift,keigv(k,n)) - enocp(fermishift,peig(ipq(iq,k),l))
+				df = enocp(fermishift,keigv(iq,n)) - enocp(fermishift,keigv(k,l))
 				if (df .eq. 0.0) cycle
-				de = peig(ipq(iq,k),l) - keigv(k,n)
+				de = keigv(k,l) - keigv(iq,n)
 				do w=1,npol
-					pold(iq,w) = pold(iq,w) + real(df*m(n,l,k),8)/cmplx(zfreq(w)-de,kind=8)
+					pth(imq(k,iq),w) = pth(imq(k,iq),w) + real(df*m(n,l,k),8)/cmplx(zfreq(w)-de,kind=8)
 				end do
 			end do
 		end do
@@ -681,7 +696,7 @@ contains
 	integer,intent(in) :: ik
 	real,intent(in) :: m(w90basis,w90basis,nkpt)
 
-	integer :: q,n,l,w
+	integer :: q,n,l,w,iqt
 	real :: em,en,domega,auxself2
 	complex :: auxself1
 	integer :: nw
@@ -696,19 +711,22 @@ contains
 	do q=1,nkpt
 
 
+		iqt = imq(ik,q)
+
+
 		if (gwfreq .eq. "mpa") then
 
 			do w=1,gwnpoles
 
-				if (mpar(q,w) .eq. (0.0,0.0)) cycle
+				if (mpar(iqt,w) .eq. (0.0,0.0)) cycle
 
 				do l=1,w90basis
 
-					em = meig(imq(ik,q),l)
+					em = keigv(q,l)
 
 					do n=1,w90basis
 
-						call gw_pole_self(fermishift,keigv(ik,n),em,mpaom(q,w),mpar(q,w),smegw,s1,s2)
+						call gw_pole_self(fermishift,keigv(ik,n),em,mpaom(iqt,w),mpar(iqt,w),smegw,s1,s2)
 
 						sc(n) = sc(n) + s1*m(n,l,q)*waux
 
@@ -728,11 +746,11 @@ contains
 
 			nw = 1
 
-			node(1) = ppmw(q)
+			node(1) = ppmw(iqt)
 
-			wim(1) = ppmc(q)
+			wim(1) = ppmc(iqt)
 
-			if (ppmc(q) .eq. 0.0) cycle
+			if (ppmc(iqt) .eq. 0.0) cycle
 
 		else
 
@@ -740,7 +758,7 @@ contains
 
 			node = omega
 
-			wim = aimag(w0(q,:))*domega
+			wim = aimag(w0(iqt,:))*domega
 
 			wim(1) = 0.5*wim(1)
 
@@ -749,7 +767,7 @@ contains
 		end if
 
 		do l=1,w90basis
-			em = meig(imq(ik,q),l)
+			em = keigv(q,l)
 			do n=1,w90basis
 				en = keigv(ik,n)
 				s1 = 0d0
