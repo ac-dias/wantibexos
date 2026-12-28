@@ -1359,7 +1359,9 @@ subroutine bse_heev(algo,jobz,n,nstates,a,w)
 				write(*,*) 'use BSE_ALGO= cheevd64 (MKL builds), elpa1 or elpa2 with MPI, or cheevr with BSE_NSTATES='
 				stop 1
 			end if
-			lwork = int(2_8*n8 + n8*n8)
+			! CHEEVD leaves CUNMTR only n elements with the documented minimum 2n+n**2, which
+			! runs it unblocked (6 times slower with OpenBLAS): room for blocks of 64
+			lwork = int(2_8*n8 + n8*n8 + 64_8*n8 + 4160_8)
 			lrwork = int(big)
 			liwork = 3 + 5*n
 		else
