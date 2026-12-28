@@ -336,6 +336,7 @@ subroutine tdf(systype,rlat,w90basis,nk,eigenvalues,nocpk,sme,energy,elft,hlft,v
 	real,dimension(3) :: elft,hlft
 	real,dimension(w90basis,nk) :: vx,vy,vz
 	real,dimension(3) :: tij
+	real(kind=8),dimension(3) :: acc !the sum over k overflows single precision in dense meshes
 	real :: gaussian
 	
 	real :: vcell,divfactor
@@ -353,9 +354,7 @@ subroutine tdf(systype,rlat,w90basis,nk,eigenvalues,nocpk,sme,energy,elft,hlft,v
 	
 	end if
 	
-	tij(1) = 0.0
-	tij(2) = 0.0
-	tij(3) = 0.0
+	acc = 0.0d0
 	!tij(4) = 0.0
 	!tij(5) = 0.0
 	!tij(6) = 0.0
@@ -364,9 +363,9 @@ subroutine tdf(systype,rlat,w90basis,nk,eigenvalues,nocpk,sme,energy,elft,hlft,v
 	
 	   do j=1,nk
 	   
-	     tij(1) = tij(1) + vx(i,j)*vx(i,j)*gaussian((energy-eigenvalues(j,i)),sme)
-	     tij(2) = tij(2) + vy(i,j)*vy(i,j)*gaussian((energy-eigenvalues(j,i)),sme)
-	     tij(3) = tij(3) + vz(i,j)*vz(i,j)*gaussian((energy-eigenvalues(j,i)),sme)
+	     acc(1) = acc(1) + dble(vx(i,j))*dble(vx(i,j))*gaussian((energy-eigenvalues(j,i)),sme)
+	     acc(2) = acc(2) + dble(vy(i,j))*dble(vy(i,j))*gaussian((energy-eigenvalues(j,i)),sme)
+	     acc(3) = acc(3) + dble(vz(i,j))*dble(vz(i,j))*gaussian((energy-eigenvalues(j,i)),sme)
 	   
 	    !if (energy .gt. 0.0) then
 	    
@@ -393,9 +392,7 @@ subroutine tdf(systype,rlat,w90basis,nk,eigenvalues,nocpk,sme,energy,elft,hlft,v
 	
 	end do
 	
-	tij(1) = tij(1)*divfactor
-	tij(2) = tij(2)*divfactor
-	tij(3) = tij(3)*divfactor
+	tij = real(acc*dble(divfactor))
 	!tij(4) = tij(4)*divfactor
 	!tij(5) = tij(5)*divfactor
 	!tij(6) = tij(6)*divfactor
