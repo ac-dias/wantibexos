@@ -75,6 +75,37 @@ contains
 #endif
 	end subroutine kdist_sum_d
 
+	subroutine kdist_sum_c(a,n)
+	integer,intent(in) :: n
+	complex,intent(inout) :: a(*)
+	integer :: rank,nranks,ierr
+
+	call kdist_info(rank,nranks)
+	if (nranks == 1) return
+#ifdef MPI
+	call MPI_Allreduce(MPI_IN_PLACE,a,n,MPI_COMPLEX,MPI_SUM,MPI_Comm_World,ierr)
+#endif
+	end subroutine kdist_sum_c
+
+	subroutine kdist_sum_z(a,n)
+	integer,intent(in) :: n
+	complex(kind=8),intent(inout) :: a(*)
+	integer :: rank,nranks,ierr
+
+	call kdist_info(rank,nranks)
+	if (nranks == 1) return
+#ifdef MPI
+	call MPI_Allreduce(MPI_IN_PLACE,a,n,MPI_DOUBLE_COMPLEX,MPI_SUM,MPI_Comm_World,ierr)
+#endif
+	end subroutine kdist_sum_z
+
+	subroutine kdist_barrier()
+#ifdef MPI
+	integer :: ierr
+	call MPI_Barrier(MPI_Comm_World,ierr)
+#endif
+	end subroutine kdist_barrier
+
 	subroutine kdist_min_r(a)
 	real,intent(inout) :: a
 	integer :: rank,nranks,ierr

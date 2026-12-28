@@ -29,6 +29,22 @@ files. `EM_TENSOR=` has no loop worth sharing and runs on rank 0. `NTHREADS=` is
 rank, so keep ranks times `NTHREADS` within the allocated cores, and let each rank use its cores (for example
 `I_MPI_PIN_DOMAIN=omp`).
 
+G0W0 (`GW_MESH= T`): memory and MPI
+-----------------------------------
+
+The k points are divided between the MPI ranks (rank 0 reads the Hamiltonian and writes). `G0W0_ALGO=` chooses
+how many of the squared overlaps between the states of the k mesh are kept in memory; the results are the same:
+
+```text
+G0W0_ALGO= "fast"     # keep all of them: 4 N**2 nk**2 bytes, shared between the ranks (default)
+G0W0_ALGO= "hybrid"   # keep up to GW_MEM= gigabytes per rank, compute the rest again
+G0W0_ALGO= "normal"   # keep none: about 4 N**2 nk bytes per thread, overlaps computed twice
+GW_MEM= 8.0           # only for hybrid (default 4)
+```
+
+`N` is the number of orbitals and `nk = NGX*NGY*NGZ`. All three also keep two index tables of
+8 nk**2 bytes per rank.
+
 BSE Hamiltonian restart
 -----------------------
 

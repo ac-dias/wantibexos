@@ -73,8 +73,7 @@ SUBPROGRAM_NAMES := \
     sp_solver-tool-diel \
     boltzmann_transport \
     emission_PL \
-    s_gw_mesh_fast \
-    s_gw_mesh_normal 
+    s_gw_mesh 
 
 SUBROUTINE_OBJS := $(foreach name,$(SUBROUTINE_NAMES),$(BUILD_DIR)/subroutines/$(name).o)
 SUBPROGRAM_OBJS := $(foreach name,$(SUBPROGRAM_NAMES),$(BUILD_DIR)/subprograms/$(name).o)
@@ -93,7 +92,7 @@ $(BUILD_DIR)/subroutines/bse_subs.o $(BUILD_DIR)/subroutines/bse_subs_temp.o \
     $(BUILD_DIR)/subroutines/bse_formfactor.o
 $(BUILD_DIR)/subprograms/bands-kpath-tool.o $(BUILD_DIR)/subprograms/tdos-tool-stxt.o \
     $(BUILD_DIR)/subprograms/boltzmann_transport.o $(BUILD_DIR)/subprograms/berry_curvature_bz-tool.o \
-    $(BUILD_DIR)/subprograms/berry_curvature_kpath-tool.o $(BUILD_DIR)/subprograms/sp_opt_bz-tool.o: \
+    $(BUILD_DIR)/subprograms/berry_curvature_kpath-tool.o $(BUILD_DIR)/subprograms/sp_opt_bz-tool.o $(BUILD_DIR)/subprograms/s_gw_mesh.o: \
     $(BUILD_DIR)/subroutines/mpi_kdist.o
 $(BUILD_DIR)/subroutines/mpi_kdist.o: $(BUILD_DIR)/subroutines/bse_hamiltonian_io.o
 $(BUILD_DIR)/subroutines/mhkpack_subs.o: $(BUILD_DIR)/subroutines/mpi_kdist.o

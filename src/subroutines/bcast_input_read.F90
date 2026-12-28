@@ -96,7 +96,6 @@ call MPI_BCAST(r0gw,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(edielgw,3,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(ktolgw,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(smegw,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
-call MPI_BCAST(ifactor,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 
 ! Characters
 call MPI_BCAST(params,70,MPI_CHARACTER,root,MPI_COMM_WORLD,ierr)
@@ -128,6 +127,9 @@ call MPI_BCAST(bsekpathmpi,12,MPI_CHARACTER,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(bsekpathcheckpointfile,70,MPI_CHARACTER,root,MPI_COMM_WORLD,ierr)
 
 call MPI_BCAST(coultypegw,5,MPI_CHARACTER,root,MPI_COMM_WORLD,ierr)
+call MPI_BCAST(gwalgo,6,MPI_CHARACTER,root,MPI_COMM_WORLD,ierr)
+call MPI_BCAST(gwmem,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
+call MPI_BCAST(rnmgw,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 
 ! Logicals
 call MPI_BCAST(bandscalc,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)

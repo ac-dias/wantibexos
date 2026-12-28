@@ -511,9 +511,10 @@ module input_variables
 	character(len=5) :: coultypegw
 	real :: ezgw,wgw,lcgw,r0gw
 	real,dimension(3) :: edielgw
-	real :: ktolgw,smegw,ifactor
+	real :: ktolgw,smegw
 	real :: rnmgw
 	character(len=6) :: gwalgo
+	real :: gwmem	! G0W0_ALGO= hybrid: GB of overlaps per MPI rank
 	
 	
 
@@ -744,9 +745,9 @@ subroutine input_read
 	lcgw = 1.0
 	r0gw = 1.0
 	ktolgw = 0.001
-	ifactor = 1.0
 	rnmgw = 0.04
 	gwalgo = "fast"
+	gwmem = 4.0
 
 	do 
 
@@ -1349,14 +1350,14 @@ subroutine input_read
 
 		read(b,*) selfxonly
 		
-	case ("IFACTOR=")
-
-		read(b,*) ifactor
-		
 	case ("RNM_GW=")
 
 		read(b,*) rnmgw
 		
+	case ("GW_MEM=")
+
+		read(b,*) gwmem
+
 	case ("G0W0_ALGO=")
 
 		read(b,*) gwalgo																			
@@ -1384,14 +1385,14 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 		     mag,boltz,nmu,nsteps,mu0,&
 		     bsehamwrite,bsehamread,bsehamfile,&
 		     muf,btemp,klat,elft,hlft,smeboltz,ni,ns,edielgw,r0gw,lcgw,ezgw,wgw,coultypegw,&
-		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,ifactor,&
+		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,&
 		     rnmgw,gwalgo)
 #ifdef MPI
         use mpi
 #endif
 	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates, &
 				   gwcorflag,efmassalgo,projalgo,bsecenterfile,bseff,bsefffile, &
-				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype,bsermatkey
+				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype,bsermatkey,gwmem
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
 	integer :: unitout
@@ -1478,7 +1479,6 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	real :: ezgw,wgw,lcgw,r0gw
 	real,dimension(3) :: edielgw
 	real :: ktolgw,smegw	
-	real :: ifactor
 	real :: rnmgw	
 				
 
@@ -1658,6 +1658,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR GW CALCULATION"
 	write(unitout,"(A11,A12)") "G0W0_ALGO= ", gwalgo	
+	write(unitout,"(A8,F10.3)") "GW_MEM= ",gwmem
 	write(unitout,"(A8,I0)") "NOMEGA= ",nomega
 	write(unitout,"(A10,F8.4)") "OMEGAMAX= ",omegamax
 	write(unitout,"(A8,F8.4)") "KTOL_GW= ", ktolgw
@@ -1665,7 +1666,6 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A9,F8.4)") "SIGMA_GW= ", smegw	
 	write(unitout,"(A16,A5)") "COULOMB_POT_GW= ",coultypegw
 	write(unitout,"(A13,L1)") "SELF_X_ONLY= ",selfxonly
-	!write(unitout,"(A9,F8.4)") "IFACTOR= ",ifactor					
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR GW COULOMB POTENTIALS"
 	write(unitout,*)

@@ -1,0 +1,606 @@
+! G0W0 on a k mesh. G0W0_ALGO= chooses how many of the overlap rows |<n k_i|m k_j>|**2
+! (all j, one row per i) are kept in memory between the two passes, with the same results:
+!   fast   - all of them (4 w90basis**2 nk**2 bytes, shared between the MPI ranks)
+!   hybrid - as many as fit in GW_MEM= gigabytes per MPI rank, the others are recomputed
+!   normal - none, each one is computed again in the second pass
+! The i points are divided between the MPI ranks; rank 0 reads the Hamiltonian and writes
+subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
+		    exc,mshift,coultypegw,ezgw,wgw,r0gw,lcgw,nocpf,fermishift,dft,mag,&
+		    nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem)
+
+	use omp_lib
+	use hamiltonian_input_variables
+	use mpi_kdist
+
+	implicit none
+
+	integer :: nthreads
+	character(len=70) :: outputfolder    !pasta saida
+	integer,dimension(3) :: ngrid
+	real :: smegw,ktolgw
+	character(len=70) :: params   !parametros TB
+	real,dimension(3) :: edielgw
+	real :: exc
+	real,dimension(3) :: mshift,mag
+	character(len=5) :: coultypegw
+	real :: ezgw,wgw,r0gw,lcgw
+	integer :: nocpf
+	real :: fermishift
+	character(len=1) :: dft
+	integer :: nomega
+	real :: omegamax
+	character(len=5) :: sysdim
+	logical :: selfxonly
+	real :: rnmgw
+	character(len=6) :: gwalgo
+	real :: gwmem
+
+	real,parameter:: pi=acos(-1.)
+	integer :: i,j,il,erro,nkpt,kfirst,klast,nloc,nkeep
+	integer :: nkc,nkv,nkgap
+	real :: cbm,vbm,gap,waux,gs,wk
+	logical :: root
+	integer,dimension(8) :: values,values2
+
+	real,allocatable,dimension(:) :: omega,eaux,selfxavg,znkavg
+	complex,allocatable,dimension(:,:) :: vaux,kovp
+	real,allocatable,dimension(:,:) :: kpt,keigv,ebands,peig,meig,vqa
+	real,allocatable,dimension(:,:) :: selfx,znk,eigcor,eigcoravg,encor,encoravg
+	complex,allocatable,dimension(:,:) :: pol,w0,selfc
+	complex,allocatable,dimension(:) :: selfcavg
+	complex,allocatable,dimension(:,:,:) :: vec,svec	! (orbital,band,k): c and S(k) c
+	real,allocatable,dimension(:,:,:,:) :: mm		! the kept overlap rows
+	real,allocatable,dimension(:,:,:) :: row
+	real(kind=8),allocatable,dimension(:,:) :: selfxd
+	complex(kind=8),allocatable,dimension(:,:) :: pold
+	integer,allocatable,dimension(:) :: nocpk
+	integer,allocatable,dimension(:,:) :: ipq,imq
+
+	root = kdist_root()
+
+	!OUTPUT files
+	if (root) then
+	OPEN(UNIT=300, FILE=trim(outputfolder)//"log_gw_mesh.dat",STATUS='unknown', IOSTAT=erro)
+    	if (erro/=0) stop "Error opening log_gw_mesh output file"
+	OPEN(UNIT=301, FILE=trim(outputfolder)//"gw_qp_energy_cor_mesh.dat",STATUS='unknown', IOSTAT=erro)
+    	if (erro/=0) stop "Error opening gw_qp_energy_cor_mesh output file"
+	OPEN(UNIT=302, FILE=trim(outputfolder)//"gw_pi0_gamma.dat",STATUS='unknown', IOSTAT=erro)
+    	if (erro/=0) stop "Error opening gw_qp_gamma_pol output file"
+	OPEN(UNIT=303, FILE=trim(outputfolder)//"gw_pi0_w0_mesh.dat",STATUS='unknown', IOSTAT=erro)
+    	if (erro/=0) stop "Error opening gw_pi0_w0_mesh output file"
+	OPEN(UNIT=304, FILE=trim(outputfolder)//"gw_qp_energy_cor_avg.dat",STATUS='unknown', IOSTAT=erro)
+    	if (erro/=0) stop "Error opening gw_qp_energy_cor_avg output file"
+	OPEN(UNIT=305, FILE=trim(outputfolder)//"gw_qp_energy_cor_mesh_renorm.dat",STATUS='unknown', IOSTAT=erro)
+    	if (erro/=0) stop "Error opening gw_qp_energy_cor_mesh_renorm output file"
+	end if
+
+	call date_and_time(VALUES=values)
+	call OMP_SET_NUM_THREADS(nthreads)
+
+	!Hamiltonian read
+	if (root) then
+	select case (dft)
+	case ("S")
+		call hamiltonian_nort_input_read(200,params)
+	case default
+		call hamiltonian_input_read(200,params)
+		allocate(ovp(nvec,w90basis,w90basis))
+		ovp = 0.0
+	end select
+	end if
+	call bcast_hamil()
+
+	if (root) then
+	write(300,*)
+	write(300,*) 'threads:', nthreads
+	write(300,*)
+	write(300,*) 'grid:',ngrid(1),ngrid(2),ngrid(3)
+	write(300,*)
+	write(300,"(A13,3F15.4)") 'kmesh shift:',mshift(1),mshift(2),mshift(3)
+	write(300,*)
+	write(300,*) 'Coulomb Potential:',coultypegw
+	write(300,*)
+	write(300,*) 'NOMEGA:',nomega
+	write(300,*) 'OMEGAMAX:',omegamax
+	write(300,*) 'SIGMA_GW:',smegw
+	write(300,*) 'SELF_X_ONLY:',selfxonly
+	write(300,*) 'KTOL_GW:', ktolgw
+	write(300,*) 'RNM_GW:', rnmgw
+	write(300,*)
+	write(300,*) 'begin','  ','month',values(2),'day',values(3),'',values(5),'hours',values(6),'min',values(7),'seg'
+	write(300,*)
+	call flush(300)
+	end if
+
+	!k mesh and frequencies
+	nkpt = ngrid(1)*ngrid(2)*ngrid(3)
+	allocate(kpt(nkpt,3),omega(nomega))
+	call monhkhorst_pack(ngrid(1),ngrid(2),ngrid(3),mshift,rlat(1,:),rlat(2,:),rlat(3,:),kpt)
+	do i=1,nomega
+		omega(i) = omegamax*(real(i-1.0)/real(nomega-1.0))
+	end do
+
+	!eigenvalues and eigenvectors in the k mesh
+	allocate(ebands(w90basis,nkpt),keigv(nkpt,w90basis),nocpk(nkpt))
+	allocate(vec(w90basis,w90basis,nkpt))
+	if (dft .eq. "S") then
+		allocate(svec(w90basis,w90basis,nkpt))
+	else
+		allocate(svec(1,1,1))
+	end if
+
+	call gw_blas_threads(1)
+
+	!$omp parallel default(shared) private(i,j,eaux,vaux,kovp)
+	allocate(eaux(w90basis),vaux(w90basis,w90basis),kovp(w90basis,w90basis))
+	!$omp do
+	do i=1,nkpt
+		call eigsys(nthreads,dft,systype,scs,exc,nocpk(i),ffactor,kpt(i,1),kpt(i,2),kpt(i,3),w90basis,nvec,&
+			    rlat,rvec,hopmatrices,ihopmatrices,ovp,efermi,eaux,vaux,nocpf,fermishift,mag)
+		call gw_blas_threads(1)
+		keigv(i,:) = eaux
+		ebands(:,i) = eaux
+		! vaux holds one band per row
+		do j=1,w90basis
+			vec(:,j,i) = vaux(j,:)
+		end do
+		if (dft .eq. "S") then
+			call overlap(w90basis,nvec,rvec,ovp,kpt(i,1),kpt(i,2),kpt(i,3),kovp)
+			svec(:,:,i) = matmul(kovp,vec(:,:,i))
+		end if
+	end do
+	!$omp end do
+	deallocate(eaux,vaux,kovp)
+	!$omp end parallel
+
+	call gapfinder(w90basis,nkpt,nocpk,ebands,nkc,nkv,nkgap,gap,cbm,vbm)
+
+	if (root) then
+	write(300,*)"Eigenvalues and Eigenvectors in k-mesh calculated"
+	write(300,*)
+	write(300,*) "TB fundamental band gap (eV):",cbm-vbm
+	write(300,*) "TB direct band gap (eV):",gap
+	write(300,*)
+	write(300,*)"TB kpoint cbm"
+	write(300,"(3E18.8)")kpt(nkc,1),kpt(nkc,2),kpt(nkc,3)
+	write(300,*)
+	write(300,*)"TB kpoint vbm"
+	write(300,"(3E18.8)")kpt(nkv,1),kpt(nkv,2),kpt(nkv,3)
+	write(300,*)
+	write(300,*)"TB kpoint direct band gap"
+	write(300,"(3E18.8)")kpt(nkgap,1),kpt(nkgap,2),kpt(nkgap,3)
+	call flush(300)
+	end if
+
+	!energies at kpt(i)+kpt(j) and kpt(i)-kpt(j)
+	allocate(peig(nkpt,w90basis),meig(nkpt,w90basis),ipq(nkpt,nkpt),imq(nkpt,nkpt))
+	if (.not. selfxonly) call gw_pair_energies(nthreads,dft,exc,nocpf,fermishift,mag,ngrid,mshift,&
+						    nkpt,peig,meig,ipq,imq)
+	call gw_blas_threads(1)
+
+	!rows of overlaps kept in memory by this rank
+	call kdist_range(nkpt,kfirst,klast)
+	nloc = max(0,klast-kfirst+1)
+
+	select case (gwalgo)
+	case ("normal")
+		nkeep = 0
+	case ("hybrid")
+		nkeep = int(min(real(nloc,8), real(gwmem,8)*1024d0**3/(4d0*real(w90basis,8)**2*nkpt)))
+	case default
+		nkeep = nloc
+	end select
+	! with SELF_X_ONLY there is no second pass, nothing to keep
+	if (selfxonly) nkeep = 0
+
+	allocate(mm(w90basis,w90basis,nkpt,nkeep),stat=erro)
+	if (erro /= 0) stop "GW: not enough memory for the overlaps, use G0W0_ALGO= normal or hybrid"
+
+	if (root) then
+	write(300,*)
+	write(300,*) 'G0W0_ALGO: ',gwalgo
+	write(300,"(A,I0,A,I0,A,F10.3,A)") ' overlap rows kept by rank 0: ',nkeep,' of ',nloc,' (',&
+		4d0*real(w90basis,8)**2*nkpt*nkeep/1024d0**3,' GB)'
+	call flush(300)
+	end if
+
+	waux = wk(sysdim,ngrid,rlat)
+	gs = 1.0
+	if (systype .eq. "NP") gs = 2.0
+
+	!first pass: self-energy exchange part and Pi0(q,w), q = kpt(i)
+	allocate(selfxd(w90basis,nkpt),pold(nkpt,nomega))
+	selfxd = 0d0
+	pold = 0d0
+
+	!$omp parallel default(shared) private(il,i,row)
+	allocate(row(w90basis,w90basis,merge(nkpt,0,nloc > nkeep)))
+	!$omp do schedule(dynamic)
+	do il=1,nloc
+		i = kfirst+il-1
+		if (il .le. nkeep) then
+			call gw_overlap_row(dft,w90basis,nkpt,i,vec,svec,mm(:,:,:,il))
+			call gw_x_pol(i,mm(:,:,:,il))
+		else
+			call gw_overlap_row(dft,w90basis,nkpt,i,vec,svec,row)
+			call gw_x_pol(i,row)
+		end if
+	end do
+	!$omp end do
+	deallocate(row)
+	!$omp end parallel
+
+	call kdist_sum_d(selfxd,size(selfxd))
+	call kdist_sum_z(pold,size(pold))
+
+	allocate(selfx(w90basis,nkpt),selfc(w90basis,nkpt),znk(w90basis,nkpt))
+	selfx = real(selfxd)
+	selfc = 0.0
+	znk = 0.0
+	deallocate(selfxd)
+
+	if (root) then
+	write(300,*)
+	write(300,*)"self_x(n,q) calculated"
+	write(300,*)
+	call flush(300)
+	end if
+
+	if (selfxonly) then
+
+		znk = 1.0
+
+	else
+
+	!W0(q,w)
+	allocate(pol(nkpt,nomega),w0(nkpt,nomega),vqa(nkpt,nomega))
+	pol = cmplx(gs*waux*pold)
+
+	!$omp parallel do default(shared) private(i)
+	do i=1,nkpt
+		call w0coul(kpt(i,:),nomega,rlat,ngrid,nkpt,coultypegw,edielgw,lcgw,ezgw,wgw,r0gw,ktolgw,&
+			    pol(i,:),vqa(i,:),w0(i,:))
+	end do
+	!$omp end parallel do
+
+	if (root) then
+	write(300,*)"Pi0(q,w) and W0(q,w) calculated"
+	write(300,*)
+	call flush(300)
+
+	do i=1,nomega
+		write(302,*) omega(i),real(pol(1,i)),aimag(pol(1,i))
+	end do
+
+	write(303,*) ngrid(1),ngrid(2),ngrid(3)
+	write(303,*)
+
+	do i=1,nkpt
+		write(303,*) '#kpt n:',i,kpt(i,1),kpt(i,2),kpt(i,3)
+		write(303,*) '#Omega Re(Pi0(q,omega)) Im(Pi0(q,omega)) V(q) Re(W0(q,omega)) Im(W0(q,omega))'
+		write(303,*)
+		do j=1,nomega
+			write(303,"(6E18.8)") omega(j),real(pol(i,j)),aimag(pol(i,j)),vqa(i,j),real(w0(i,j)),aimag(w0(i,j))
+		end do
+		write(303,*)
+	end do
+	end if
+
+	!second pass: self-energy correlation part
+	!$omp parallel default(shared) private(il,i,row)
+	allocate(row(w90basis,w90basis,merge(nkpt,0,nloc > nkeep)))
+	!$omp do schedule(dynamic)
+	do il=1,nloc
+		i = kfirst+il-1
+		if (il .le. nkeep) then
+			call gw_corr(i,mm(:,:,:,il))
+		else
+			call gw_overlap_row(dft,w90basis,nkpt,i,vec,svec,row)
+			call gw_corr(i,row)
+		end if
+	end do
+	!$omp end do
+	deallocate(row)
+	!$omp end parallel
+
+	call kdist_sum_c(selfc,size(selfc))
+	call kdist_sum_r(znk,size(znk))
+
+	if (root) then
+	write(300,*)"self_c(n,q) calculated"
+	write(300,*)
+	call flush(300)
+	end if
+
+	deallocate(pol,w0,vqa)
+
+	end if
+
+	call gw_blas_threads(nthreads)
+	deallocate(mm,vec,svec,keigv,peig,meig,ipq,imq,ovp)
+
+	if (root) then
+
+	!correct eigenvalues
+
+	allocate(eigcor(w90basis,nkpt),eigcoravg(w90basis,nkpt))
+	
+	allocate(encor(w90basis,nkpt),encoravg(w90basis,nkpt))
+	
+	do i=1,nkpt
+	 do j=1,w90basis
+	
+		eigcor(j,i) = znk(j,i)*(selfx(j,i)+real(selfc(j,i)))
+	
+	 end do
+	end do	
+	
+	write(301,*) w90basis
+	write(301,*) nkpt	
+	write(301,*) ngrid(1),ngrid(2),ngrid(3)
+	write(301,*)
+	
+	do i=1,nkpt
+	
+		write(301,*) '#kpt n:',i,kpt(i,1),kpt(i,2),kpt(i,3)
+		write(301,*) '#EnTB G0W0cor selfx Re(selfc) Im(selfc) Znk'
+		write(301,*)
+		
+	 do j=1,w90basis
+	 
+	 	write(301,'(6E18.8)') ebands(j,i),eigcor(j,i),selfx(j,i),real(selfc(j,i)),aimag(selfc(j,i)),znk(j,i)
+	 
+	 end do
+	
+		write(301,*)
+	
+	end do
+	
+	do i=1,w90basis
+	
+		
+	 do j=1,nkpt
+	 
+	 	encor(i,j) = ebands(i,j)+eigcor(i,j)
+	 	 
+	 end do	
+	
+	end do		
+	
+	allocate(selfcavg(w90basis),selfxavg(w90basis),znkavg(w90basis))
+	
+	call selfavg(nkpt,w90basis,selfx,selfc,znk,selfxavg,selfcavg,znkavg)
+	
+	do i=1,nkpt
+	 do j=1,w90basis
+	
+		eigcoravg(j,i) = znkavg(j)*(selfxavg(j)+real(selfcavg(j)))
+	
+	 end do
+	end do	
+	
+	write(304,*) '#G0W0cor-avg selfx-avg Re(selfc-avg) Im(selfc-avg) Znk-avg'
+	
+	do i=1,w90basis
+	
+	  write(304,*) eigcoravg(i,1),selfxavg(i),real(selfcavg(i)),aimag(selfcavg(i)),znkavg(i)
+	
+	end do				
+	
+	!estimating GW gap
+	
+	write(300,*)
+	write(300,*)"QP Eigenvalues and Eigenvectors in k-mesh calculated"	
+	write(300,*)
+	
+	call gapfinder(w90basis,nkpt,nocpk,encor,nkc,nkv,nkgap,gap,cbm,vbm)
+	
+	write(300,*) "G0W0 QP fundamental band gap (eV):",cbm-vbm
+	write(300,*) "G0W0 QP direct band gap (eV):",gap
+	write(300,*)
+	write(300,*)
+	write(300,*)"G0W0 QP kpoint cbm"
+	write(300,"(3E18.8)")kpt(nkc,1),kpt(nkc,2),kpt(nkc,3)
+	write(300,*)	
+	write(300,*)"G0W0 QP kpoint vbm"
+	write(300,"(3E18.8)")kpt(nkv,1),kpt(nkv,2),kpt(nkv,3)
+	write(300,*)		 
+	write(300,*)"G0W0 QP kpoint direct band gap"
+	write(300,"(3E18.8)")kpt(nkgap,1),kpt(nkgap,2),kpt(nkgap,3)	
+	call flush(300)	
+	
+	
+	write(305,*) w90basis
+	write(305,*) nkpt	
+	write(305,*) ngrid(1),ngrid(2),ngrid(3)
+	write(305,*)
+	
+	do i=1,nkpt
+	
+		write(305,*) '#kpt n:',i,kpt(i,1),kpt(i,2),kpt(i,3)
+		write(305,*) '#EnTB G0W0cor selfx Re(selfc) Im(selfc) Znk'
+		write(305,*)
+		
+	 do j=1,w90basis
+	 
+	 	if (abs(eigcor(j,i)-eigcoravg(j,i)) .gt. rnmgw ) then
+	 	
+	 		eigcor(j,i)= eigcoravg(j,i)
+	 		selfx(j,i) = selfxavg(j)
+	 		selfc(j,i) = selfcavg(j)
+	 		znk(j,i) = znkavg(j)
+	 	
+	 	end if
+	 
+	 	write(305,'(6E18.8)') ebands(j,i),eigcor(j,i),selfx(j,i),real(selfc(j,i)),aimag(selfc(j,i)),znk(j,i)
+	 
+	 end do
+	
+		write(305,*)
+	
+	end do	
+	
+	do i=1,w90basis
+	
+		
+	 do j=1,nkpt
+	 
+	 	encor(i,j) = ebands(i,j)+eigcor(i,j)
+	 	encoravg(i,j) = ebands(i,j)+eigcoravg(i,j)	 
+	 
+	 end do	
+	
+	end do		
+
+	!estimating GW gap
+	
+	write(300,*)
+	write(300,*)"QP Eigenvalues and Eigenvectors renormalized in k-mesh calculated"	
+	write(300,*)
+	
+	call gapfinder(w90basis,nkpt,nocpk,encor,nkc,nkv,nkgap,gap,cbm,vbm)
+	
+	write(300,*) "G0W0 QP fundamental band gap (eV):",cbm-vbm
+	write(300,*) "G0W0 QP direct band gap (eV):",gap
+	write(300,*)
+	write(300,*)
+	write(300,*)"G0W0 QP kpoint cbm"
+	write(300,"(3E18.8)")kpt(nkc,1),kpt(nkc,2),kpt(nkc,3)
+	write(300,*)	
+	write(300,*)"G0W0 QP kpoint vbm"
+	write(300,"(3E18.8)")kpt(nkv,1),kpt(nkv,2),kpt(nkv,3)
+	write(300,*)		 
+	write(300,*)"G0W0 QP kpoint direct band gap"
+	write(300,"(3E18.8)")kpt(nkgap,1),kpt(nkgap,2),kpt(nkgap,3)	
+	call flush(300)	
+							
+	deallocate(encor)
+	
+	write(300,*)
+	write(300,*)"QP Eigenvalues and Eigenvectors avg in k-mesh calculated"	
+	write(300,*)
+	
+	call gapfinder(w90basis,nkpt,nocpk,encoravg,nkc,nkv,nkgap,gap,cbm,vbm)
+	
+	write(300,*) "G0W0 QP avg fundamental band gap (eV):",cbm-vbm
+	write(300,*) "G0W0 QP avg direct band gap (eV):",gap
+	write(300,*)
+	write(300,*)
+	write(300,*)"G0W0 QP avg kpoint cbm"
+	write(300,"(3E18.8)")kpt(nkc,1),kpt(nkc,2),kpt(nkc,3)
+	write(300,*)	
+	write(300,*)"G0W0 QP avg kpoint vbm"
+	write(300,"(3E18.8)")kpt(nkv,1),kpt(nkv,2),kpt(nkv,3)
+	write(300,*)		 
+	write(300,*)"G0W0 QP avg kpoint direct band gap"
+	write(300,"(3E18.8)")kpt(nkgap,1),kpt(nkgap,2),kpt(nkgap,3)	
+	call flush(300)
+	
+	deallocate(selfcavg,selfxavg,znkavg,encoravg)
+
+	call date_and_time(VALUES=values2)
+
+	write(300,*)
+	write(300,*) 'end','   ','month',values2(2),'day',values2(3),'',values2(5),'hours',values2(6),'min',values2(7),'seg'
+	write(300,*)
+
+	close(300)
+	close(301)
+	close(302)
+	close(303)
+	close(304)
+	close(305)
+
+	end if
+
+	deallocate(ebands,rvec,hopmatrices,ihopmatrices,ffactor,kpt)
+
+	! the corrections are read by the other tools of the same run
+	call kdist_barrier()
+
+contains
+
+	! exchange self-energy of the states of kpt(iq) and polarization at q = kpt(iq), from
+	! the overlaps m(band of kpt(iq), band of kpt(k), k)
+	subroutine gw_x_pol(iq,m)
+
+	integer,intent(in) :: iq
+	real,intent(in) :: m(w90basis,w90basis,nkpt)
+
+	integer :: k,n,l,w
+	real :: vq,gw_vq,enocp,df,de
+
+	do k=1,nkpt
+
+		vq = gw_vq(coultypegw,kpt(iq,:),kpt(k,:),edielgw,rlat,ngrid,lcgw,ezgw,wgw,r0gw,ktolgw)
+
+		do l=1,nocpk(k)
+			do n=1,w90basis
+				selfxd(n,iq) = selfxd(n,iq) - real(waux,8)*vq*m(n,l,k)
+			end do
+		end do
+
+		if (selfxonly) cycle
+
+		do l=1,w90basis
+			do n=1,w90basis
+				df = enocp(fermishift,keigv(k,n)) - enocp(fermishift,peig(ipq(iq,k),l))
+				if (df .eq. 0.0) cycle
+				de = peig(ipq(iq,k),l) - keigv(k,n)
+				do w=1,nomega
+					pold(iq,w) = pold(iq,w) + real(df*m(n,l,k),8)/cmplx(omega(w)-de,smegw,8)
+				end do
+			end do
+		end do
+
+	end do
+
+	end subroutine gw_x_pol
+
+	! correlation self-energy and Z of the states of kpt(ik): frequency integral by the
+	! trapezoidal rule
+	subroutine gw_corr(ik,m)
+
+	integer,intent(in) :: ik
+	real,intent(in) :: m(w90basis,w90basis,nkpt)
+
+	integer :: q,n,l,w
+	real :: em,en,domega,auxself2
+	complex :: auxself1
+	real :: wim(nomega)
+	complex(kind=8) :: s1,sc(w90basis)
+	real(kind=8) :: s2,dsc(w90basis)
+
+	sc = 0d0
+	dsc = 0d0
+	domega = (omega(2)-omega(1))/pi
+
+	do q=1,nkpt
+
+		wim = aimag(w0(q,:))*domega
+		wim(1) = 0.5*wim(1)
+		wim(nomega) = 0.5*wim(nomega)
+
+		do l=1,w90basis
+			em = meig(imq(ik,q),l)
+			do n=1,w90basis
+				en = keigv(ik,n)
+				s1 = 0d0
+				s2 = 0d0
+				do w=1,nomega
+					s1 = s1 + wim(w)*auxself1(fermishift,en,em,omega(w),smegw)
+					s2 = s2 + wim(w)*auxself2(fermishift,en,em,omega(w),smegw)
+				end do
+				sc(n) = sc(n) + s1*m(n,l,q)*waux
+				dsc(n) = dsc(n) + s2*m(n,l,q)*waux
+			end do
+		end do
+
+	end do
+
+	selfc(:,ik) = cmplx(sc)
+	znk(:,ik) = real(1d0/(1d0-dsc))
+
+	end subroutine gw_corr
+
+end subroutine sgw_mesh

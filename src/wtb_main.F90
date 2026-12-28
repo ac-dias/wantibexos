@@ -111,7 +111,7 @@ use bse_q_optics, only: rmn_check_centres
 		     meshgen,exc,mag,boltz,nmu,nsteps,mu0,&
 		     bsehamwrite,bsehamread,bsehamfile,&
 		     muf,btemp,klat,elft,hlft,smeboltz,ni,ns,edielgw,r0gw,lcgw,ezgw,wgw,coultypegw,&
-		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,ifactor,&
+		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,&
 		     rnmgw,gwalgo)
 		     
    
@@ -137,32 +137,11 @@ use bse_q_optics, only: rmn_check_centres
 	if (pponly) go to 131
 	
 	if (gwmesh) then
-#ifdef MPI
-         if (Nodes /= 1) then
-	 if (Node == 0) then
-	  write(2077,*) "Not implemented in parallel yet"
-	 end if
-          call mpi_abort(MPI_Comm_World,1, MPIError)
-         endif
-#endif
 
                        
-	select case(gwalgo)
-	
-	case("normal")
-	
-	 call sgw_mesh_normal(nthreads,outputfolder,ngrid,ifactor,smegw,ktolgw,params,edielgw,&
-                       exc,mshift,coultypegw,ezgw,wgw,r0gw,lcgw,rk,meshtype,nocpf,fermishift,dft,mag,&
-                       nomega,omegamax,sysdim,selfxonly,rnmgw)
-	
-	case default
-
-                       
-	 call sgw_mesh_fast(nthreads,outputfolder,ngrid,ifactor,smegw,ktolgw,params,edielgw,&
-                       exc,mshift,coultypegw,ezgw,wgw,r0gw,lcgw,rk,meshtype,nocpf,fermishift,dft,mag,&
-                       nomega,omegamax,sysdim,selfxonly,rnmgw)   
-                       
-       end select                                               
+	 call sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
+		       exc,mshift,coultypegw,ezgw,wgw,r0gw,lcgw,nocpf,fermishift,dft,mag,&
+		       nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem)                                               
 	
 	 if (Node == 0) then
 	  write(2077,*) "G0W0 k-mesh finished"
