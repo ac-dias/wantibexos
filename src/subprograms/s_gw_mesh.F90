@@ -6,7 +6,7 @@
 ! The i points are divided between the MPI ranks; rank 0 reads the Hamiltonian and writes
 subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 		    exc,mshift,coultypegw,nocpf,fermishift,dft,mag,&
-		    nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem,gwfreq,ppmomega)
+		    nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem,gwfreq,ppmomega,gwnpoles)
 
 	use omp_lib
 	use hamiltonian_input_variables
@@ -35,6 +35,9 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	real :: gwmem
 	character(len=4) :: gwfreq
 	real :: ppmomega
+	! mpa: gwnpoles poles per q, fitted at 2*gwnpoles complex frequencies up to OMEGAMAX
+	integer :: gwnpoles,info
+	complex,allocatable,dimension(:,:) :: mpaom,mpar	! pole and weight of each one
 	! frequencies of Pi: the real mesh plus i*SIGMA_GW (full), or 0 and i*GW_PPM_OMEGA (ppm)
 	integer :: npol
 	complex,allocatable,dimension(:) :: zfreq
@@ -112,6 +115,7 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	write(300,*) 'SIGMA_GW:',smegw
 	write(300,*) 'GW_FREQ: ',gwfreq
 	if (gwfreq .eq. 'ppm') write(300,*) 'GW_PPM_OMEGA:',ppmomega
+	if (gwfreq .eq. 'mpa') write(300,*) 'GW_NPOLES:',gwnpoles
 	write(300,*) 'SELF_X_ONLY:',selfxonly
 	write(300,*) 'KTOL_GW:', ktolgw
 	write(300,*) 'RNM_GW:', rnmgw
@@ -128,7 +132,17 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	do i=1,nomega
 		omega(i) = omegamax*(real(i-1.0)/real(nomega-1.0))
 	end do
-		if (gwfreq .eq. "ppm") then
+		if (gwfreq .eq. "mpa") then
+			! two lines above the real axis (Im z = 1 and 10 eV), denser at low energy; first point z = 0
+			npol = 2*gwnpoles
+			allocate(zfreq(npol))
+			do i=1,gwnpoles
+				om2 = omegamax*(real(i-1)/real(max(1,gwnpoles-1)))**2
+				zfreq(i) = cmplx(om2,1.0)
+				zfreq(gwnpoles+i) = cmplx(om2,10.0)
+			end do
+			zfreq(1) = (0.0,0.0)
+		else if (gwfreq .eq. "ppm") then
 			npol = 2
 			allocate(zfreq(npol))
 			zfreq(1) = (0.0,0.0)
@@ -307,6 +321,39 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	end do
 	end if
 
+	! mpa: Wc(z) = sum_p 2 W_p R_p/(z**2 - W_p**2)
+
+	if (gwfreq .eq. "mpa") then
+
+		allocate(mpaom(nkpt,gwnpoles),mpar(nkpt,gwnpoles))
+
+		mpaom = (1.0,0.0)
+
+		mpar = (0.0,0.0)
+
+		j = 0
+
+		!$omp parallel do default(shared) private(i,info) reduction(+:j)
+
+		do i=1,nkpt
+
+			if (vqa(i,1) .eq. 0.0) cycle
+
+			call gw_mpa_fit(gwnpoles,zfreq,real(vqa(i,1),8),real(gs,8)*real(waux,8)*pold(i,:),real(omegamax,8),&
+
+					mpaom(i,:),mpar(i,:),info)
+
+			if (info .ne. 0) j = j+1
+
+		end do
+
+		!$omp end parallel do
+
+		if (root) write(300,"(A,I0,A,I0,A)") " multipole fit failed (no correlation) for ",j," of ",nkpt," q points"
+
+	end if
+
+
 	! one pole for Wc = W0 - v: Wc(iu) = Wc(0) W^2/(u^2+W^2); the weight of the pole has the
 	! sign of the full frequency integral below (+Im W/pi)
 
@@ -382,6 +429,7 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	end if
 
 	deallocate(pol,w0,vqa,ppmw,ppmc)
+	if (gwfreq .eq. "mpa") deallocate(mpaom,mpar)
 
 	end if
 
@@ -646,6 +694,35 @@ contains
 	domega = (omega(2)-omega(1))/pi
 
 	do q=1,nkpt
+
+
+		if (gwfreq .eq. "mpa") then
+
+			do w=1,gwnpoles
+
+				if (mpar(q,w) .eq. (0.0,0.0)) cycle
+
+				do l=1,w90basis
+
+					em = meig(imq(ik,q),l)
+
+					do n=1,w90basis
+
+						call gw_pole_self(fermishift,keigv(ik,n),em,mpaom(q,w),mpar(q,w),smegw,s1,s2)
+
+						sc(n) = sc(n) + s1*m(n,l,q)*waux
+
+						dsc(n) = dsc(n) + s2*m(n,l,q)*waux
+
+					end do
+
+				end do
+
+			end do
+
+			cycle
+
+		end if
 
 		if (gwfreq .eq. "ppm") then
 

@@ -127,6 +127,7 @@ call MPI_BCAST(gwalgo,6,MPI_CHARACTER,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(gwmem,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(gwfreq,4,MPI_CHARACTER,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(ppmomega,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
+call MPI_BCAST(gwnpoles,1,MPI_INTEGER,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(rnmgw,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 
 ! Logicals

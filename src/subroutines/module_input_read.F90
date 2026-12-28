@@ -516,6 +516,7 @@ module input_variables
 	real :: gwmem	! G0W0_ALGO= hybrid: GB of overlaps per MPI rank
 	character(len=4) :: gwfreq	! full: frequency integral; ppm: plasmon-pole model
 	real :: ppmomega	! GW_FREQ= ppm: imaginary frequency (eV) of the second fit point
+	integer :: gwnpoles	! GW_FREQ= mpa: number of poles per q
 	
 	
 
@@ -746,6 +747,7 @@ subroutine input_read
 	gwalgo = "fast"
 	gwfreq = "full"
 	ppmomega = 20.0
+	gwnpoles = 8
 	gwmem = 4.0
 
 	do 
@@ -1342,7 +1344,18 @@ subroutine input_read
 		
 		read(b,*) gwfreq
 		
-		if (gwfreq .ne. "full" .and. gwfreq .ne. "ppm") stop "GW_FREQ= must be full or ppm"
+		if (gwfreq .ne. "full" .and. gwfreq .ne. "ppm" .and. gwfreq .ne. "mpa") stop "GW_FREQ= must be full, ppm or mpa"
+
+		
+	case ("GW_NPOLES=")
+
+
+		
+		read(b,*) gwnpoles
+
+		
+		if (gwnpoles .lt. 1) stop "GW_NPOLES= must be at least 1"
+
 
 		
 	case ("GW_PPM_OMEGA=")
@@ -1389,7 +1402,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 #endif
 	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates, &
 				   gwcorflag,efmassalgo,projalgo,bsecenterfile,bseff,bsefffile, &
-				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype,bsermatkey,gwmem,gwfreq,ppmomega
+				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype,bsermatkey,gwmem,gwfreq,ppmomega,gwnpoles
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
 	integer :: unitout
@@ -1657,6 +1670,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A8,F10.3)") "GW_MEM= ",gwmem
 	write(unitout,"(A9,A4)") "GW_FREQ= ",gwfreq
 	if (gwfreq .eq. "ppm") write(unitout,"(A14,F10.3)") "GW_PPM_OMEGA= ",ppmomega
+	if (gwfreq .eq. "mpa") write(unitout,"(A11,I0)") "GW_NPOLES= ",gwnpoles
 	write(unitout,"(A8,I0)") "NOMEGA= ",nomega
 	write(unitout,"(A10,F8.4)") "OMEGAMAX= ",omegamax
 	write(unitout,"(A8,F8.4)") "KTOL_GW= ", ktolgw

@@ -315,3 +315,107 @@ subroutine gw_blas_threads(n)
 #endif
 
 end subroutine gw_blas_threads
+
+! fit of Wc(z) = v**2 Pi/(1 - v Pi) to sum_p 2 om_p r_p/(z**2 - om_p**2), from Pi at the
+! 2n points z (MPA, Phys. Rev. B 104, 115157); scale is the energy range of the points
+subroutine gw_mpa_fit(n,z,v,pi,scale,om,r,info)
+
+	implicit none
+
+	integer,intent(in) :: n
+	complex,intent(in) :: z(2*n)
+	real(kind=8),intent(in) :: v,scale
+	complex(kind=8),intent(in) :: pi(2*n)
+	complex,intent(out) :: om(n),r(n)
+	integer,intent(out) :: info
+
+	integer :: i,k,rank,nm
+	complex(kind=8) :: x(2*n),y(2*n),a(2*n,2*n),b(2*n),c(n,n),root(n),dum(1,1)
+	complex(kind=8) :: work(10*n+10)
+	real(kind=8) :: sv(2*n),rwork(10*n+10)
+
+	om = (1.0,0.0)
+	r = (0.0,0.0)
+	nm = 2*n
+
+	do i=1,nm
+		x(i) = (cmplx(z(i),kind=8)/scale)**2
+		y(i) = v*v*pi(i)/(1d0-v*pi(i))
+	end do
+
+	! Wc(x) = P(x)/Q(x), Q monic of degree n: linear system for both sets of coefficients
+	do i=1,nm
+		do k=1,n
+			a(i,k) = x(i)**(k-1)
+			a(i,n+k) = -y(i)*x(i)**(k-1)
+		end do
+		b(i) = y(i)*x(i)**n
+	end do
+	call zgelss(nm,nm,1,a,nm,b,nm,sv,-1d0,rank,work,size(work),rwork,info)
+	if (info .ne. 0) return
+
+	! poles: roots of Q, from its companion matrix
+	c = 0d0
+	do k=2,n
+		c(k,k-1) = 1d0
+	end do
+	do k=1,n
+		c(k,n) = -b(n+k)
+	end do
+	call zgeev('N','N',n,c,n,root,dum,1,dum,1,work,size(work),rwork,info)
+	if (info .ne. 0) return
+
+	do k=1,n
+		root(k) = root(k)*scale**2
+		! physical poles have Re(om**2) > 0 and decay in time
+		if (dble(root(k)) .lt. 0d0) root(k) = cmplx(-dble(root(k)),dimag(root(k)),8)
+		root(k) = sqrt(root(k))
+		if (dimag(root(k)) .gt. 0d0) root(k) = conjg(root(k))
+	end do
+
+	! residues: least squares on all the points
+	do i=1,nm
+		do k=1,n
+			a(i,k) = 2d0*root(k)/(cmplx(z(i),kind=8)**2-root(k)**2)
+		end do
+		b(i) = y(i)
+	end do
+	call zgelss(nm,n,1,a,nm,b,nm,sv,-1d0,rank,work,size(work),rwork,info)
+	if (info .ne. 0) return
+
+	do k=1,n
+		if (.not. (abs(b(k)) .lt. huge(1.0))) then
+			info = 1
+			r = (0.0,0.0)
+			return
+		end if
+		om(k) = cmplx(root(k))
+		r(k) = cmplx(b(k))
+	end do
+
+end subroutine gw_mpa_fit
+
+! correlation self-energy of one pole and the derivative of its real part with respect to en,
+! with the same sign of the weight as the full and ppm branches
+subroutine gw_pole_self(fermishift,en,em,om,r,eta,s,ds)
+
+	implicit none
+
+	real,intent(in) :: fermishift,en,em,eta
+	complex,intent(in) :: om,r
+	complex(kind=8),intent(out) :: s
+	real(kind=8),intent(out) :: ds
+	complex(kind=8) :: d,w
+
+	if (em .gt. fermishift) then
+		w = cmplx(r,kind=8)
+		d = cmplx(en-em,eta,8) - cmplx(om,kind=8)
+	else
+		w = conjg(cmplx(r,kind=8))
+		d = cmplx(en-em,eta,8) + conjg(cmplx(om,kind=8))
+	end if
+
+	s = -w/d
+	ds = dble(w/(d*d))
+
+end subroutine gw_pole_self

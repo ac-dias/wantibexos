@@ -51,10 +51,13 @@ GW_MEM= 8.0           # only for hybrid (default 4)
 GW_FREQ= "full"        # integral on NOMEGA real frequencies up to OMEGAMAX (default)
 GW_FREQ= "ppm"         # one plasmon pole per q (Godby-Needs), NOMEGA and OMEGAMAX are not used
 GW_PPM_OMEGA= 20.0     # ppm: imaginary frequency (eV) of the second fit point; check convergence
+GW_FREQ= "mpa"         # GW_NPOLES= poles per q (MPA, Phys. Rev. B 104, 115157), check convergence
+GW_NPOLES= 8           # mpa: Pi0 at 2*GW_NPOLES complex frequencies up to OMEGAMAX (default 8)
 ```
 
 With `ppm` the Pi0 and W0 files have two rows per q, at frequency 0 and at i*GW_PPM_OMEGA, and very small
-`SIGMA_GW=` values give spikes in states that fall on a pole.
+`SIGMA_GW=` values give spikes in states that fall on a pole. With `mpa` the rows are the
+fit points on the lines Im z = 1 and 10 eV (the first point is z = 0); the column is Re z.
 
 `COULOMB_POT_GW=` accepts only the three-dimensional potentials: `V3D`, `V3DA` (default), `V3DT`,
 `V3DT2` and `V3DL`.
