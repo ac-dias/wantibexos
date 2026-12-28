@@ -1285,6 +1285,12 @@ subroutine bse_heev(algo,jobz,n,nstates,a,w)
 	complex :: qwork(1)
 	real :: qrwork(1)
 	integer :: qiwork(1)
+#ifdef MKL
+	! cheevd_64: the same routine with 64-bit integers, for the workspace above n = 32766
+	integer(kind=8) :: lwork8,lrwork8,liwork8,info8
+	integer(kind=8),allocatable,dimension(:) :: iwork8
+	integer(kind=8) :: qiwork8(1)
+#endif
 
 	vl = 0.0
 	vu = 0.0
@@ -1350,7 +1356,7 @@ subroutine bse_heev(algo,jobz,n,nstates,a,w)
 			if (big .gt. int(huge(lwork),8)) then
 				write(*,*) 'BSE_ALGO= cheevd: the workspace of a matrix of dimension',n,&
 					   'does not fit in a 32-bit integer'
-				write(*,*) 'use BSE_ALGO= elpa1 or elpa2 with MPI, or cheevr with BSE_NSTATES='
+				write(*,*) 'use BSE_ALGO= cheevd64 (MKL builds), elpa1 or elpa2 with MPI, or cheevr with BSE_NSTATES='
 				stop 1
 			end if
 			lwork = int(2_8*n8 + n8*n8)
@@ -1363,6 +1369,31 @@ subroutine bse_heev(algo,jobz,n,nstates,a,w)
 		end if
 		allocate(work(lwork),rwork(lrwork),iwork(liwork))
 		call cheevd(jobz,'U',n,a,n,w,work,lwork,rwork,lrwork,iwork,liwork,info)
+
+	case ("cheevd64")
+
+#ifdef MKL
+		n8 = n
+		call cheevd_64(jobz,'U',n8,a,n8,w,qwork,-1_8,qrwork,-1_8,qiwork8,-1_8,info8)
+		! documented minima in 64 bits: the queried sizes come back in single precision
+		if (jobz .eq. 'V') then
+			lwork8 = 2_8*n8 + n8*n8
+			lrwork8 = 1_8 + 5_8*n8 + 2_8*n8*n8
+			liwork8 = 3_8 + 5_8*n8
+		else
+			lwork8 = n8 + 1_8
+			lrwork8 = n8
+			liwork8 = 1_8
+		end if
+		lwork8 = max(lwork8,int(real(qwork(1)),8))
+		allocate(work(lwork8),rwork(lrwork8),iwork8(liwork8))
+		call cheevd_64(jobz,'U',n8,a,n8,w,work,lwork8,rwork,lrwork8,iwork8,liwork8,info8)
+		info = int(info8)
+#else
+		write(*,*) 'BSE_ALGO= cheevd64 is the MKL routine CHEEVD_64: compile with MKL (-DMKL)'
+		write(*,*) 'or use cheevd (n <= 32766), elpa1, elpa2, or cheevr with BSE_NSTATES='
+		stop 1
+#endif
 
 	case default
 

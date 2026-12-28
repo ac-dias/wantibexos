@@ -472,7 +472,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	if (Nodes == 1) then
 	select case (bsealgo)
 		
-		case ("cheev","cheevr","cheevx","cheevd")
+		case ("cheev","cheevr","cheevx","cheevd","cheevd64")
 
 			allocate(W(dimbse))
 
@@ -1139,7 +1139,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	if (Nodes == 1) then
 		select case (bsealgo)
 		
-		case ("cheev","cheevr","cheevx","cheevd")
+		case ("cheev","cheevr","cheevx","cheevd","cheevd64")
 
 			call bse_heev(bsealgo,'V',dimbse,nstates,hbse,W)
 
@@ -1296,7 +1296,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	if (Nodes == 1) then
 		select case (bsealgo)
 	
-		case ("cheev","cheevr","cheevx","cheevd")
+		case ("cheev","cheevr","cheevx","cheevd","cheevd64")
 
 			continue
 

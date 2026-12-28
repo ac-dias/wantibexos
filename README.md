@@ -409,6 +409,10 @@ without `-DELPA` reject `BSE_ALGO=elpa1`, `elpa2` and `elpa` explicitly; all
 other distributed choices continue to use ScaLAPACK `PCHEEV`.  A Hamiltonian
 saved with `BSE_HAM_SAVE= T` by one ELPA solver can be read by the other.
 
+`BSE_ALGO= "cheevd"` (LAPACK `CHEEVD`, one rank) stops above dimension 32766, where its workspace no longer fits in
+a 32-bit integer.  `BSE_ALGO= "cheevd64"` is the same solver through MKL's `CHEEVD_64` and is available only in
+builds with MKL (`-DMKL`).  It needs about 4 times the memory of the Hamiltonian (some 50 GB at dimension 40000).
+
 `BSE_NSTATES= n` computes only the `n` lowest eigenpairs (ELPA, or `BSE_ALGO=
 "cheevr"`/`"cheevx"` in a run with one rank; on the q path, `cheevr`/`cheevx` with
 any number of ranks, and `bse-kpath` output then has `n` bands), the optical

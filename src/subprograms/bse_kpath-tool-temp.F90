@@ -646,7 +646,7 @@ hbse(i2,j)= matrizelbsekqtemp(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,r
 
 	select case (bsealgo)
 		
-		case ("cheev","cheevr","cheevx","cheevd")
+		case ("cheev","cheevr","cheevx","cheevd","cheevd64")
 
 			allocate(W(dimbse))
 
@@ -661,7 +661,7 @@ hbse(i2,j)= matrizelbsekqtemp(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,r
 	
 	select case (bsealgo)
 		
-		case ("cheev","cheevr","cheevx","cheevd")
+		case ("cheev","cheevr","cheevx","cheevd","cheevd64")
 
 			call bse_heev(bsealgo,'V',dimbse,nstates,hbse,W)
 
@@ -677,7 +677,7 @@ hbse(i2,j)= matrizelbsekqtemp(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,r
 
  	select case (bsealgo)
 		
-		case ("cheev","cheevr","cheevx","cheevd")
+		case ("cheev","cheevr","cheevx","cheevd","cheevd64")
 
 			call bse_heev(bsealgo,'N',dimbse,nstates,hbse,W)
 
@@ -734,7 +734,7 @@ hbse(i2,j)= matrizelbsekqtemp(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,r
 
 	select case (bsealgo)
 	
-		case ("cheev","cheevr","cheevx","cheevd")
+		case ("cheev","cheevr","cheevx","cheevd","cheevd64")
 
 			continue
 
