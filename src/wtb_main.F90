@@ -190,14 +190,13 @@ program main
 	end if
 	
 	if (spintxt) then
-#ifdef MPI
-        if (Nodes /= 1) then
-         write(2077,*) "Not implemented in parallel yet"
-         call mpi_abort(MPI_Comm_World,1, MPIError)
-        endif
-#endif
-	write(2077,*) "Spin Texture finished"
-	call flush(2077)
+	 !the spin texture is calculated inside dostool
+	 if (doscalc) then
+	  write(2077,*) "Spin Texture finished"
+	 else
+	  write(2077,*) "WARNING: spin texture was NOT calculated, set DOS= T to calculate it"
+	 end if
+	 call flush(2077)
 	end if
 	
 		

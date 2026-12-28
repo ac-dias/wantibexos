@@ -264,7 +264,7 @@ do i=1,ngkpt
 	do c=(nocpk(i)+1),ncaux
 
 
-		do v=nvaux,nocpk(1)
+		do v=nvaux,nocpk(i)
 
 
 			stto(i,counter,1) = counter !numero do estado

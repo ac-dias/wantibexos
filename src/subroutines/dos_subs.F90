@@ -221,7 +221,7 @@ subroutine layercont(w90basis,dft,wf,orbweight,ovptb,lc)
 	implicit none
 
 	integer :: w90basis
-	complex,dimension(w90basis) :: wf,wfc
+	complex,dimension(w90basis) :: wf
 	real,dimension(w90basis) :: orbweight 
 	integer :: i,j
 
@@ -235,20 +235,12 @@ subroutine layercont(w90basis,dft,wf,orbweight,ovptb,lc)
 	
 	
 	case ("S")
-	
-	 do i=1,w90basis
-	 
-	 	wf(i)=wf(i)*orbweight(i)
-	 	
-	 
-	 end do
-	 
-	  
-	 call sandwich(w90basis,wf,ovptb,wf,lcaux)
-	
-	 lc  = real(lcaux)
-	 
-	
+
+	 !Mulliken projection: sum_i w_i Re[c_i^* (S c)_i]. Complementary weights add up to 1.
+	 !wf is not modified: the spin expectation value is computed from it afterwards
+	 lc = sum(orbweight*real(conjg(wf)*matmul(ovptb,wf)))
+
+
 	case default
 	
 
