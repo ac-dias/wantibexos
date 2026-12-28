@@ -15,6 +15,7 @@ module bse_q_optics
 	public :: rmn_bloch
 	public :: rmn_centers
 	public :: rmn_center_setup
+	public :: rmn_check_centres
 	public :: rmn_r0_block
 	public :: center_phase_build
 	public :: center_phase_direct_vertices
@@ -251,6 +252,58 @@ subroutine rmn_center_setup(filename,dft,w90basis,data,ok,message,centers)
 	if (present(centers)) call rmn_centers(data,centers,ok,message)
 
 end subroutine rmn_center_setup
+
+subroutine rmn_check_centres(filename,rlat,sysdim,logunit)
+
+	! Warning (screen and log) when the Wannier centres of seedname_r.dat span more than half of the cell along a
+	! non-periodic direction. Wannier90 takes a position from the phase of the overlaps, so a layer or wire that
+	! crosses the cell boundary (+-c/2) gets meaningless coordinates there. A file that cannot be read is left to
+	! the calculation that needs it, which stops with its own message.
+
+	character(len=*),intent(in) :: filename,sysdim
+	real,dimension(3,3),intent(in) :: rlat
+	integer,intent(in) :: logunit
+
+	type(rmn_data) :: data
+	real,allocatable :: centres(:,:)
+	logical :: ok
+	character(len=256) :: message
+	character(len=200) :: line
+	integer :: d,dfirst,i,u(2)
+	real :: span,cell
+
+	select case (trim(sysdim))
+	case ('2D')
+		dfirst = 3
+	case ('1D')
+		dfirst = 2
+	case default
+		return
+	end select
+
+	call rmn_read(filename,data,ok,message)
+	if (.not. ok) return
+	allocate(centres(3,data%num_wann))
+	call rmn_centers(data,centres,ok,message)
+	if (ok) then
+		u = (/6,logunit/)
+		do d=dfirst,3
+			span = maxval(centres(d,:)) - minval(centres(d,:))
+			cell = norm2(rlat(d,:))
+			if (span <= 0.5*cell) cycle
+			write(line,'(3A,F0.1,4A,F0.1,A)') 'WARNING: BSE_CENTER_FILE: the Wannier ',&
+				'centres span',' ',span,' Angstrom along ','xyz'(d:d),', more than half',' of the cell (',cell,' Angstrom).'
+			do i=1,2
+				write(u(i),'(A)') ' '//trim(line)
+				write(u(i),'(A)') ' The system probably crosses the cell boundary and these positions are wrong'
+				write(u(i),'(A)') ' (Berry curvature, polarisation along this direction and the BSE kernel).'
+				write(u(i),'(A)') ' Move it away from the boundary, to the centre at 0, and run Wannier90 again.'
+			end do
+		end do
+	end if
+	call rmn_destroy(data)
+
+end subroutine rmn_check_centres
 
 
 subroutine center_phase_build(centers,kpoints,phases,ok,message)

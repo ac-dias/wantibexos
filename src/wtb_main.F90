@@ -8,6 +8,7 @@ program main
 	use input_variables
 	use hamiltonian_input_variables
 	use gwcor_mod, only: gwcor_on
+use bse_q_optics, only: rmn_check_centres
 	implicit none
 	
 	integer :: erro
@@ -123,6 +124,14 @@ program main
 	write(2077,*)
 
     endif
+
+	! DFT=W takes the positions of BSE_CENTER_FILE as they are (DFT=S uses the orbital centres of basis_set-*)
+	if (Node == 0 .and. dft .ne. "S" .and. len_trim(bsecenterfile) .gt. 0 .and. .not. pponly) then
+	 if (bse .or. bsekpath .or. spdiel .or. sppolbz .or. berryk .or. berrybz) then
+	  call rmn_check_centres(trim(bsecenterfile),rlatv,sysdim,2077)
+	  call flush(2077)
+	 end if
+	end if
 
 	!calculo estrutura eletronica
 	if (pponly) go to 131
