@@ -86,7 +86,7 @@ subroutine spincont(w90basis,autovetor,cup,cdown,dft,systype,ovptb)
 			do i=1,w90basis
 			
 				eigvup(i)= autovetor(i)*orbup(i)
-				eigvdown(i)= autovetor(i)*orbdown(j)
+				eigvdown(i)= autovetor(i)*orbdown(i)
 			
 			end do
 
@@ -136,7 +136,7 @@ subroutine spincont(w90basis,autovetor,cup,cdown,dft,systype,ovptb)
 	 			do i=1,w90basis
 			
 				eigvup(i)= autovetor(i)*orbup(i)
-				eigvdown(i)= autovetor(i)*orbdown(j)
+				eigvdown(i)= autovetor(i)*orbdown(i)
 			
 			end do
 
