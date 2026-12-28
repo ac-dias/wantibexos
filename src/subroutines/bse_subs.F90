@@ -1259,3 +1259,133 @@ subroutine orbital_centres(w90basis,tau)
 	tau = centres
 
 end subroutine orbital_centres
+
+
+! Diagonalisation of the BSE Hamiltonian by one process, BSE_ALGO= cheev, cheevr, cheevx or cheevd.
+! jobz= 'V': the eigenvectors overwrite a. nstates < n (cheevr and cheevx only): the nstates lowest
+! eigenpairs; the other columns of a (jobz= 'V') and elements of w are set to zero, as with ELPA.
+subroutine bse_heev(algo,jobz,n,nstates,a,w)
+
+	implicit none
+
+	character(len=*) :: algo
+	character(len=1) :: jobz
+	integer :: n,nstates
+	complex,dimension(n,n) :: a
+	real,dimension(n) :: w
+
+	character(len=1) :: range
+	integer :: info,m,lwork,lrwork,liwork,il,iu,ldz
+	integer(kind=8) :: big,n8
+	real :: vl,vu,abstol
+	complex,allocatable,dimension(:) :: work
+	complex,allocatable,dimension(:,:) :: z
+	real,allocatable,dimension(:) :: rwork
+	integer,allocatable,dimension(:) :: iwork,isuppz,ifail
+	complex :: qwork(1)
+	real :: qrwork(1)
+	integer :: qiwork(1)
+
+	vl = 0.0
+	vu = 0.0
+	il = 1
+	iu = nstates
+	m = n
+	info = 0
+	range = 'A'
+	if (nstates .lt. n) range = 'I'
+
+	if (trim(algo) .eq. "cheevr" .or. trim(algo) .eq. "cheevx") then
+		if (jobz .eq. 'V') then
+			allocate(z(n,nstates))
+			ldz = n
+		else
+			allocate(z(1,1))
+			ldz = 1
+		end if
+	end if
+
+	! workspace: the documented minimum or the queried optimum, whichever is larger (the query
+	! comes back in single precision, which may round a large integer down)
+	select case (trim(algo))
+
+	case ("cheev")
+
+		allocate(rwork(max(1,3*n-2)))
+		call cheev(jobz,'U',n,a,n,w,qwork,-1,rwork,info)
+		lwork = max(2*n-1,int(real(qwork(1))))
+		allocate(work(lwork))
+		call cheev(jobz,'U',n,a,n,w,work,lwork,rwork,info)
+
+	case ("cheevr")
+
+		abstol = 0.0
+		allocate(isuppz(2*n))
+		call cheevr(jobz,range,'U',n,a,n,vl,vu,il,iu,abstol,m,w,z,ldz,isuppz,&
+			    qwork,-1,qrwork,-1,qiwork,-1,info)
+		lwork = max(2*n,int(real(qwork(1))))
+		lrwork = max(24*n,int(qrwork(1)))
+		liwork = max(10*n,qiwork(1))
+		allocate(work(lwork),rwork(lrwork),iwork(liwork))
+		call cheevr(jobz,range,'U',n,a,n,vl,vu,il,iu,abstol,m,w,z,ldz,isuppz,&
+			    work,lwork,rwork,lrwork,iwork,liwork,info)
+
+	case ("cheevx")
+
+		! abstol <= 0: QR iteration for all the states. A positive value forces bisection and
+		! inverse iteration, very slow for the dense and degenerate exciton spectra
+		abstol = 0.0
+		allocate(rwork(7*n),iwork(5*n),ifail(n))
+		call cheevx(jobz,range,'U',n,a,n,vl,vu,il,iu,abstol,m,w,z,ldz,qwork,-1,rwork,iwork,ifail,info)
+		lwork = max(2*n,int(real(qwork(1))))
+		allocate(work(lwork))
+		call cheevx(jobz,range,'U',n,a,n,vl,vu,il,iu,abstol,m,w,z,ldz,work,lwork,rwork,iwork,ifail,info)
+		if (info .gt. 0) write(*,*) 'CHEEVX: eigenvectors that did not converge:',ifail(1:min(info,20))
+
+	case ("cheevd")
+
+		n8 = n
+		if (jobz .eq. 'V') then
+			big = 1_8 + 5_8*n8 + 2_8*n8*n8
+			if (big .gt. int(huge(lwork),8)) then
+				write(*,*) 'BSE_ALGO= cheevd: the workspace of a matrix of dimension',n,&
+					   'does not fit in a 32-bit integer'
+				write(*,*) 'use BSE_ALGO= elpa1 or elpa2 with MPI, or cheevr with BSE_NSTATES='
+				stop 1
+			end if
+			lwork = int(2_8*n8 + n8*n8)
+			lrwork = int(big)
+			liwork = 3 + 5*n
+		else
+			lwork = n + 1
+			lrwork = n
+			liwork = 1
+		end if
+		allocate(work(lwork),rwork(lrwork),iwork(liwork))
+		call cheevd(jobz,'U',n,a,n,w,work,lwork,rwork,lrwork,iwork,liwork,info)
+
+	case default
+
+		write(*,*) "please select a subroutine for diagonalization"
+		stop 1
+
+	end select
+
+	if (info .ne. 0) then
+		write(*,*) 'BSE_ALGO= ',trim(algo),' failed to compute eigenvalues, INFO =',info
+		stop 1
+	end if
+
+	if (trim(algo) .eq. "cheevr" .or. trim(algo) .eq. "cheevx") then
+		if (m .ne. nstates) then
+			write(*,*) 'BSE_ALGO= ',trim(algo),' found',m,'states instead of',nstates
+			stop 1
+		end if
+		if (jobz .eq. 'V') then
+			a(:,1:nstates) = z
+			a(:,nstates+1:n) = cmplx(0.0,0.0)
+		end if
+		if (nstates .lt. n) w(nstates+1:n) = 0.0
+	end if
+
+end subroutine bse_heev

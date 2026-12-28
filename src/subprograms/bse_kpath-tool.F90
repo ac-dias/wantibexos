@@ -13,11 +13,13 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	use input_variables, only: bsecenterfile, bsecentgrad, bseff, bse_qfold
 	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_center_setup
 
+	use input_variables, only: bse_nstates
 	implicit none
 
 	real,allocatable,dimension(:) :: gwcor !G0W0 correction per band
 	real,parameter:: pi=acos(-1.)
 	integer :: dimbse
+	integer :: nstates !exciton states per q point, BSE_NSTATES=
 	real,allocatable,dimension(:,:) :: exk !(dimbse,nqpts*npath)
 
 
@@ -434,6 +436,20 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	counter=counter-1 !numero total de estados para equação bse
 
 	allocate(qpt(ngkpt,3))
+	nstates = dimbse
+	if (bse_nstates > 0) then
+		if (trim(bsealgo) /= "cheevr" .and. trim(bsealgo) /= "cheevx") then
+			if (Node == 0) write(*,*) 'BSE_NSTATES= on the q path needs BSE_ALGO= cheevr or cheevx'
+			stop 1
+		end if
+		nstates = min(bse_nstates,dimbse)
+		if (bsewf .and. excwff > nstates) then
+			if (Node == 0) write(*,*) 'EXC_WF_F= ',excwff,' is larger than the ',nstates,' states of BSE_NSTATES='
+			stop 1
+		end if
+		if (Node == 0) write(300,*) 'BSE_NSTATES: the',nstates,'lowest of the',dimbse,'exciton states are computed'
+	end if
+
 	allocate(exk(dimbse,nqpath))
 	exk=0.0
 	checkpoints_loaded=0
@@ -457,6 +473,7 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			write(checkpoint_label,"(I8.8)") i
 			checkpoint_path=trim(outputfolder)//trim(bsekpathcheckpointfile)//"_q"//checkpoint_label//".bin"
 			call bse_kpath_checkpoint_read(checkpoint_path,i,dimbse,q,exk(:,i),checkpoint_loaded)
+			if (checkpoint_loaded) checkpoint_loaded = exk(nstates,i) /= 0.0
 			if (checkpoint_loaded) then
 				checkpoints_loaded=checkpoints_loaded+1
 				cycle q_loop
@@ -600,59 +617,10 @@ hbse(i2,j)= matrizelbsekq(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,rlat,
 	
 	select case (bsealgo)
 		
-		case ("cheev")
-		
-		LWMAX = 2*dimbse-1
-				
-		LWORK = -1
+		case ("cheev","cheevr","cheevx","cheevd")
 
-		allocate (RWORK(3*dimbse-2))
-		allocate(W(dimbse),WORK(LWMAX))
+			allocate(W(dimbse))
 
-		case ("cheevr")
-		
-		!LWMAX = (1 + 5*dimbse + 2*dimbse**2)
-				
-		LWORK = -1
-      		LIWORK = -1
-      		LRWORK = -1
-		
-		allocate(W(dimbse))
-		allocate(WORK(2*dimbse))
-		allocate(ISUPPZ(2*dimbse))
-		allocate(IWORK(10*dimbse))
-		allocate(RWORK(24*dimbse))
-		allocate(Z(dimbse,dimbse)) 
-		
-		case ("cheevx")
-		
-		!LWMAX = (1 + 5*dimbse + 2*dimbse**2)
-				
-		LWORK = -1
- 
-		
-		allocate(W(dimbse))
-		allocate(WORK(2*dimbse))
-		allocate(IWORK(5*dimbse))
-		allocate(RWORK(7*dimbse))
-		allocate(Z(dimbse,dimbse)) 
-		allocate(ifailx(dimbse))
-		
-		
-		case ("cheevd")
-		
-		LWMAX = (2*dimbse-1)**2
-		
-		LWORK = -1
-      		LIWORK = -1
-      		LRWORK = -1
-      		!LWORK = 2*dimbse + dimbse**2
-      		!LIWORK = 3 + 5*dimbse
-      		!LRWORK = 1 + 5*dimbse + 2*dimbse**2
-		allocate(W(dimbse),WORK(2*dimbse + dimbse**2))
-		allocate (IWORK(3 + 5*dimbse))
-		allocate (RWORK(1 + 5*dimbse + 2*dimbse**2))
-		
 		case default
 		
 		 write(*,*) "please select a subroutine for diagonalization"
@@ -664,81 +632,10 @@ hbse(i2,j)= matrizelbsekq(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,rlat,
 	
 	select case (bsealgo)
 		
-		case ("cheev")
+		case ("cheev","cheevr","cheevx","cheevd")
 
-     	
-      		CALL CHEEV( 'Vectors', 'U', dimbse, hbse, dimbse, W, WORK, LWORK, RWORK, INFO )
-      		LWORK = MIN( LWMAX, INT( WORK( 1 ) ) )
-      		CALL CHEEV( 'Vectors', 'U', dimbse, hbse, dimbse, W, WORK, LWORK, RWORK,INFO )
-      		IF( INFO.GT. 0 ) THEN
-        	WRITE(*,*)'The algorithm failed to compute eigenvalues.'
-         	STOP
-      		END IF   
+			call bse_heev(bsealgo,'V',dimbse,nstates,hbse,W)
 
-		case ("cheevr")
-		
-		CALL CHEEVR( 'Vectors','A', 'U', dimbse, hbse, dimbse,VL,VU,IL,IU,ABSTOL,&
-		              M, W, Z, dimbse, ISUPPZ, WORK, LWORK,RWORK, LRWORK, IWORK, LIWORK,INFO )
-		LWORK = MIN( 2*dimbse, INT( WORK( 1 ) ) )
-      		LRWORK = MIN( 24*dimbse, INT( RWORK( 1 ) ) )
-      		LIWORK = MIN( 10*dimbse, IWORK( 1 ) )	
-		CALL CHEEVR( 'Vectors','A', 'U', dimbse, hbse, dimbse,VL,VU,IL,IU,ABSTOL,&
-		              M, W, Z, dimbse, ISUPPZ, WORK, LWORK,RWORK, LRWORK, IWORK, LIWORK,INFO )
-       	        IF( INFO.GT. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues.'
-                STOP
-         	END IF  		
-		
-		IF( W(dimbse) .eq. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
-                STOP
-         	END IF  
-         	
-         	hbse = Z
-         	
-         	deallocate(Z)	
-
-         	case ("cheevx")
-		
-		CALL CHEEVX( 'Vectors','A', 'U', dimbse, hbse, dimbse,VL,VU,IL,IU,ABSTOL,&
-		              M, W, Z, dimbse, WORK, LWORK,RWORK, IWORK, ifailx,INFO )
-		LWORK = MIN( 2*dimbse, INT( WORK( 1 ) ) )
-
-		CALL CHEEVX( 'Vectors','A', 'U', dimbse, hbse, dimbse,VL,VU,IL,IU,ABSTOL,&
-		              M, W, Z, dimbse, WORK, LWORK,RWORK, IWORK, ifailx,INFO )
-       	        IF( INFO.GT. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues.'
-                STOP
-         	END IF  		
-		
-		IF( W(dimbse) .eq. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
-                STOP
-         	END IF  
-         	
-         	hbse = Z
-         	
-         	deallocate(Z)		
-		
-		case ("cheevd")
-		
-		CALL CHEEVD( 'Vectors', 'U', dimbse, hbse, dimbse, W, WORK, LWORK,& 	      
-		              RWORK, LRWORK, IWORK, LIWORK,INFO )
-		LWORK = 2*dimbse + dimbse**2
-		LRWORK = 1 + 5*dimbse + 2*dimbse**2
-		LIWORK = 3 + 5*dimbse
-		CALL CHEEVD( 'Vectors', 'U', dimbse, hbse, dimbse, W, WORK, LWORK,& 	      
-		              RWORK, LRWORK, IWORK, LIWORK,INFO )
-       	        IF( INFO.GT. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues.'
-                STOP
-         	END IF 
-         	
-         	IF( W(dimbse) .eq. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
-                STOP
-         	END IF           	 
-		
 		case default
 		
 		 write(*,*) "please select a subroutine for diagonalization"
@@ -751,81 +648,10 @@ hbse(i2,j)= matrizelbsekq(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,rlat,
 
  	select case (bsealgo)
 		
-		case ("cheev")
+		case ("cheev","cheevr","cheevx","cheevd")
 
-     	
-      		CALL CHEEV( 'N', 'U', dimbse, hbse, dimbse, W, WORK, LWORK, RWORK, INFO )
-      		LWORK = MIN( LWMAX, INT( WORK( 1 ) ) )
-      		CALL CHEEV( 'N', 'U', dimbse, hbse, dimbse, W, WORK, LWORK, RWORK,INFO )
-      		IF( INFO.GT. 0 ) THEN
-        	WRITE(*,*)'The algorithm failed to compute eigenvalues.'
-         	STOP
-      		END IF   
+			call bse_heev(bsealgo,'N',dimbse,nstates,hbse,W)
 
-		case ("cheevr")
-		
-		CALL CHEEVR( 'N','A', 'U', dimbse, hbse, dimbse,VL,VU,IL,IU,ABSTOL,&
-		              M, W, Z, dimbse, ISUPPZ, WORK, LWORK,RWORK, LRWORK, IWORK, LIWORK,INFO )
-		LWORK = MIN( 2*dimbse, INT( WORK( 1 ) ) )
-      		LRWORK = MIN( 24*dimbse, INT( RWORK( 1 ) ) )
-      		LIWORK = MIN( 10*dimbse, IWORK( 1 ) )	
-		CALL CHEEVR( 'N','A', 'U', dimbse, hbse, dimbse,VL,VU,IL,IU,ABSTOL,&
-		              M, W, Z, dimbse, ISUPPZ, WORK, LWORK,RWORK, LRWORK, IWORK, LIWORK,INFO )
-       	        IF( INFO.GT. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues.'
-                STOP
-         	END IF  		
-		
-		IF( W(dimbse) .eq. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
-                STOP
-         	END IF  
-         	
-         	hbse = Z
-         	
-         	deallocate(Z)
-         	
-         	case ("cheevx")
-		
-		CALL CHEEVX( 'N','A', 'U', dimbse, hbse, dimbse,VL,VU,IL,IU,ABSTOL,&
-		              M, W, Z, dimbse, WORK, LWORK,RWORK, IWORK, ifailx,INFO )
-		LWORK = MIN( 2*dimbse, INT( WORK( 1 ) ) )
-
-		CALL CHEEVX( 'N','A', 'U', dimbse, hbse, dimbse,VL,VU,IL,IU,ABSTOL,&
-		              M, W, Z, dimbse, WORK, LWORK,RWORK, IWORK, ifailx,INFO )
-       	        IF( INFO.GT. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues.'
-                STOP
-         	END IF  		
-		
-		IF( W(dimbse) .eq. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
-                STOP
-         	END IF  
-         	
-         	hbse = Z
-         	
-         	deallocate(Z)   	
-		
-		case ("cheevd")
-		
-		CALL CHEEVD( 'N', 'U', dimbse, hbse, dimbse, W, WORK, LWORK,& 	      
-		              RWORK, LRWORK, IWORK, LIWORK,INFO )
-      		LWORK = MIN( 2*dimbse + dimbse**2, INT( WORK( 1 ) ) )
-      		LRWORK = MIN( 1 + 5*dimbse + 2*dimbse**2, INT( RWORK( 1 ) ) )
-      		LIWORK = MIN( 3 + 5*dimbse, IWORK( 1 ) )
-		CALL CHEEVD( 'N', 'U', dimbse, hbse, dimbse, W, WORK, LWORK,& 	      
-		              RWORK, LRWORK, IWORK, LIWORK,INFO )
-       	        IF( INFO.GT. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues.'
-                STOP
-         	END IF 
-         	
-         	IF( W(dimbse) .eq. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
-                STOP
-         	END IF           	 
-		
 		case default
 		
 		 write(*,*) "please select a subroutine for diagonalization"
@@ -879,21 +705,9 @@ hbse(i2,j)= matrizelbsekq(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,rlat,
 
 	select case (bsealgo)
 	
-		case ("cheev")
-		
-		deallocate(RWORK,WORK)
-		
-		case ("cheevr")
-		
-		deallocate(WORK,ISUPPZ,IWORK,RWORK)
-		
-		case ("cheevx")
-		
-		deallocate(WORK,IWORK,RWORK,ifailx)
-		
-		case ("cheevd")		
-		
-		deallocate(WORK,IWORK,RWORK)
+		case ("cheev","cheevr","cheevx","cheevd")
+
+			continue
 
 		case default 
 		
@@ -940,7 +754,7 @@ hbse(i2,j)= matrizelbsekq(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,rlat,
 #endif
 
 	if (Node .eq. 0) then
-	do i2=1,dimbse
+	do i2=1,nstates
 
 		do i=1,nqpath
 

@@ -357,8 +357,8 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	end select
 	nstates = dimbse
 	if (bse_nstates > 0) then
-		if (.not. use_elpa) then
-			if (Node == 0) write(*,*) 'BSE_NSTATES= needs BSE_ALGO= elpa1 or elpa2; BSE_ALGO= ',trim(bsealgo),' computes all the states'
+		if (.not. use_elpa .and. .not. (Nodes == 1 .and. (trim(bsealgo) == "cheevr" .or. trim(bsealgo) == "cheevx"))) then
+			if (Node == 0) write(*,*) 'BSE_NSTATES= needs BSE_ALGO= elpa1 or elpa2, or cheevr or cheevx with one MPI rank'
 #ifdef MPI
 			call MPI_ABORT(MPI_COMM_WORLD, 1, MPIError)
 #endif
@@ -472,58 +472,9 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	if (Nodes == 1) then
 	select case (bsealgo)
 		
-		case ("cheev")
-		
-		LWMAX = 2*dimbse-1
-				
-		LWORK = -1
+		case ("cheev","cheevr","cheevx","cheevd")
 
-		allocate (RWORK(3*dimbse-2))
-		allocate(W(dimbse),WORK(LWMAX))
-
-		case ("cheevr")
-		
-		!LWMAX = (1 + 5*dimbse + 2*dimbse**2)
-				
-		LWORK = -1
-      		LIWORK = -1
-      		LRWORK = -1
-		
-		allocate(W(dimbse))
-		allocate(WORK(2*dimbse))
-		allocate(ISUPPZ(2*dimbse))
-		allocate(IWORK(10*dimbse))
-		allocate(RWORK(24*dimbse))
-		allocate(Z(dimbse,dimbse)) 
-		
-		case ("cheevx")
-		
-		!LWMAX = (1 + 5*dimbse + 2*dimbse**2)
-				
-		LWORK = -1
- 
-		
-		allocate(W(dimbse))
-		allocate(WORK(2*dimbse))
-		allocate(IWORK(5*dimbse))
-		allocate(RWORK(7*dimbse))
-		allocate(Z(dimbse,dimbse)) 
-		allocate(ifailx(dimbse))
-		
-		
-		case ("cheevd")
-		
-		LWMAX = (2*dimbse-1)**2
-		
-		LWORK = -1
-      		LIWORK = -1
-      		LRWORK = -1
-      		!LWORK = 2*dimbse + dimbse**2
-      		!LIWORK = 3 + 5*dimbse
-      		!LRWORK = 1 + 5*dimbse + 2*dimbse**2
-		allocate(W(dimbse),WORK(2*dimbse + dimbse**2))
-		allocate (IWORK(3 + 5*dimbse))
-		allocate (RWORK(1 + 5*dimbse + 2*dimbse**2))
+			allocate(W(dimbse))
 
 		case ("elpa","elpa1","elpa2")
 
@@ -1188,80 +1139,9 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	if (Nodes == 1) then
 		select case (bsealgo)
 		
-		case ("cheev")
+		case ("cheev","cheevr","cheevx","cheevd")
 
-     	
-      		CALL CHEEV( 'Vectors', 'U', dimbse, hbse, dimbse, W, WORK, LWORK, RWORK, INFO )
-      		LWORK = MIN( LWMAX, INT( WORK( 1 ) ) )
-      		CALL CHEEV( 'Vectors', 'U', dimbse, hbse, dimbse, W, WORK, LWORK, RWORK,INFO )
-      		IF( INFO.GT. 0 ) THEN
-        	WRITE(*,*)'The algorithm failed to compute eigenvalues.'
-         	STOP
-      		END IF   
-
-		case ("cheevr")
-		
-		CALL CHEEVR( 'Vectors','A', 'U', dimbse, hbse, dimbse,VL,VU,IL,IU,ABSTOL,&
-		              M, W, Z, dimbse, ISUPPZ, WORK, LWORK,RWORK, LRWORK, IWORK, LIWORK,INFO )
-		LWORK = MIN( 2*dimbse, INT( WORK( 1 ) ) )
-      		LRWORK = MIN( 24*dimbse, INT( RWORK( 1 ) ) )
-      		LIWORK = MIN( 10*dimbse, IWORK( 1 ) )	
-		CALL CHEEVR( 'Vectors','A', 'U', dimbse, hbse, dimbse,VL,VU,IL,IU,ABSTOL,&
-		              M, W, Z, dimbse, ISUPPZ, WORK, LWORK,RWORK, LRWORK, IWORK, LIWORK,INFO )
-       	        IF( INFO.GT. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues.'
-                STOP
-         	END IF  		
-		
-		IF( W(dimbse) .eq. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
-                STOP
-         	END IF  
-         	
-         	hbse = Z
-         	
-         	deallocate(Z)
-         	
-         	case ("cheevx")
-		
-		CALL CHEEVX( 'Vectors','A', 'U', dimbse, hbse, dimbse,VL,VU,IL,IU,ABSTOL,&
-		              M, W, Z, dimbse, WORK, LWORK,RWORK, IWORK, ifailx,INFO )
-		LWORK = MIN( 2*dimbse, INT( WORK( 1 ) ) )
-
-		CALL CHEEVX( 'Vectors','A', 'U', dimbse, hbse, dimbse,VL,VU,IL,IU,ABSTOL,&
-		              M, W, Z, dimbse, WORK, LWORK,RWORK, IWORK, ifailx,INFO )
-       	        IF( INFO.GT. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues.'
-                STOP
-         	END IF  		
-		
-		IF( W(dimbse) .eq. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
-                STOP
-         	END IF  
-         	
-         	hbse = Z
-         	
-         	deallocate(Z)	
-		
-		case ("cheevd")
-		
-		CALL CHEEVD( 'Vectors', 'U', dimbse, hbse, dimbse, W, WORK, LWORK,& 	      
-		              RWORK, LRWORK, IWORK, LIWORK,INFO )
-		LWORK = 2*dimbse + dimbse**2
-		LRWORK = 1 + 5*dimbse + 2*dimbse**2
-		LIWORK = 3 + 5*dimbse
-		CALL CHEEVD( 'Vectors', 'U', dimbse, hbse, dimbse, W, WORK, LWORK,& 	      
-		              RWORK, LRWORK, IWORK, LIWORK,INFO )
-       	        IF( INFO.GT. 0 ) THEN
-                WRITE(*,*)'The algorithm failed to compute eigenvalues.'
-                STOP
-         	END IF  
-         	
-			IF( W(dimbse) .eq. 0 ) THEN
-	                WRITE(*,*)'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
-	                STOP
-			END IF
+			call bse_heev(bsealgo,'V',dimbse,nstates,hbse,W)
 
 		case ("elpa","elpa1","elpa2")
 
@@ -1416,21 +1296,9 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	if (Nodes == 1) then
 		select case (bsealgo)
 	
-		case ("cheev")
-		
-		deallocate(RWORK,WORK)
-		
-		case ("cheevr")
-		
-		deallocate(WORK,ISUPPZ,IWORK,RWORK)
-		
-		case ("cheevx")
-		
-		deallocate(WORK,IWORK,RWORK,ifailx)
-		
-		case ("cheevd")		
-		
-		deallocate(WORK,IWORK,RWORK)
+		case ("cheev","cheevr","cheevx","cheevd")
+
+			continue
 
 		case default 
 		

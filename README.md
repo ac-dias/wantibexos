@@ -401,13 +401,15 @@ without `-DELPA` reject `BSE_ALGO=elpa1`, `elpa2` and `elpa` explicitly; all
 other distributed choices continue to use ScaLAPACK `PCHEEV`.  A Hamiltonian
 saved with `BSE_HAM_SAVE= T` by one ELPA solver can be read by the other.
 
-`BSE_NSTATES= n` makes ELPA compute only the `n` lowest eigenpairs, the optical
+`BSE_NSTATES= n` computes only the `n` lowest eigenpairs (ELPA, or `BSE_ALGO=
+"cheevr"`/`"cheevx"` in a run with one rank; on the q path, `cheevr`/`cheevx` with
+any number of ranks, and `bse-kpath` output then has `n` bands), the optical
 strengths of those states, and nothing for the others.  `bse_oscf.dat` and
 `bse_oscf-pol.dat` then have `n` rows, and the spectra (`SPEC= T`), the exciton
 lifetimes and the photoluminescence sum over those states: they are complete
 only below the energy of the last one, which `log_bse_optics.dat` gives.  A value
 above the dimension of the Hamiltonian means all the states.  `BSE_NSTATES` is
-refused with the other solvers, and `EXC_WF_F` must not exceed it.  The
+refused with the other solvers (`cheev`, `cheevd`, `PCHEEV`), and `EXC_WF_F` must not exceed it.  The
 spectra add to `CSHIFT` ten times the mean level spacing of the states in
 `bse_oscf.dat` (`avgsme`, `optics.F90`), which with fewer states differs from its
 value with all of them (`log_bse_optics.dat` gives it): to compare with a run
