@@ -144,7 +144,7 @@ use bse_q_optics, only: rmn_check_centres
 		       nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem)                                               
 	
 	 if (Node == 0) then
-	  write(2077,*) "G0W0 k-mesh finished"
+	  write(2077,*) "G0W0 finished"
 	  call flush(2077)
 	 end if
 	
