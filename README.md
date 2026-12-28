@@ -45,6 +45,17 @@ GW_MEM= 8.0           # only for hybrid (default 4)
 `N` is the number of orbitals and `nk = NGX*NGY*NGZ`. All three also keep two index tables of
 8 nk**2 bytes per rank.
 
+`GW_FREQ=` chooses how the frequency dependence of the screening is treated:
+
+```text
+GW_FREQ= "full"        # integral on NOMEGA real frequencies up to OMEGAMAX (default)
+GW_FREQ= "ppm"         # one plasmon pole per q (Godby-Needs), NOMEGA and OMEGAMAX are not used
+GW_PPM_OMEGA= 20.0     # ppm: imaginary frequency (eV) of the second fit point; check convergence
+```
+
+With `ppm` the Pi0 and W0 files have two rows per q, at frequency 0 and at i*GW_PPM_OMEGA, and very small
+`SIGMA_GW=` values give spikes in states that fall on a pole.
+
 `COULOMB_POT_GW=` accepts only the three-dimensional potentials: `V3D`, `V3DA` (default), `V3DT`,
 `V3DT2` and `V3DL`.
 

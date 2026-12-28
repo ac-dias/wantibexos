@@ -125,6 +125,8 @@ call MPI_BCAST(bsekpathcheckpointfile,70,MPI_CHARACTER,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(coultypegw,5,MPI_CHARACTER,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(gwalgo,6,MPI_CHARACTER,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(gwmem,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
+call MPI_BCAST(gwfreq,4,MPI_CHARACTER,root,MPI_COMM_WORLD,ierr)
+call MPI_BCAST(ppmomega,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(rnmgw,1,MPI_REAL,root,MPI_COMM_WORLD,ierr)
 
 ! Logicals

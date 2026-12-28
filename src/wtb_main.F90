@@ -141,7 +141,7 @@ use bse_q_optics, only: rmn_check_centres
                        
 	 call sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 		       exc,mshift,coultypegw,nocpf,fermishift,dft,mag,&
-		       nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem)                                               
+		       nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem,gwfreq,ppmomega)                                               
 	
 	 if (Node == 0) then
 	  write(2077,*) "G0W0 finished"

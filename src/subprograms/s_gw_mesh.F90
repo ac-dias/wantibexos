@@ -6,7 +6,7 @@
 ! The i points are divided between the MPI ranks; rank 0 reads the Hamiltonian and writes
 subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 		    exc,mshift,coultypegw,nocpf,fermishift,dft,mag,&
-		    nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem)
+		    nomega,omegamax,sysdim,selfxonly,rnmgw,gwalgo,gwmem,gwfreq,ppmomega)
 
 	use omp_lib
 	use hamiltonian_input_variables
@@ -33,6 +33,14 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	real :: rnmgw
 	character(len=6) :: gwalgo
 	real :: gwmem
+	character(len=4) :: gwfreq
+	real :: ppmomega
+	! frequencies of Pi: the real mesh plus i*SIGMA_GW (full), or 0 and i*GW_PPM_OMEGA (ppm)
+	integer :: npol
+	complex,allocatable,dimension(:) :: zfreq
+	real,allocatable,dimension(:) :: ppmw,ppmc	! pole and weight of -Im W/pi for each q
+	complex :: wc0,wci
+	real :: om2
 
 	real,parameter:: pi=acos(-1.)
 	integer :: i,j,il,erro,nkpt,kfirst,klast,nloc,nkeep
@@ -102,6 +110,8 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	write(300,*) 'NOMEGA:',nomega
 	write(300,*) 'OMEGAMAX:',omegamax
 	write(300,*) 'SIGMA_GW:',smegw
+	write(300,*) 'GW_FREQ: ',gwfreq
+	if (gwfreq .eq. 'ppm') write(300,*) 'GW_PPM_OMEGA:',ppmomega
 	write(300,*) 'SELF_X_ONLY:',selfxonly
 	write(300,*) 'KTOL_GW:', ktolgw
 	write(300,*) 'RNM_GW:', rnmgw
@@ -118,6 +128,16 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	do i=1,nomega
 		omega(i) = omegamax*(real(i-1.0)/real(nomega-1.0))
 	end do
+		if (gwfreq .eq. "ppm") then
+			npol = 2
+			allocate(zfreq(npol))
+			zfreq(1) = (0.0,0.0)
+			zfreq(2) = cmplx(0.0,ppmomega)
+		else
+			npol = nomega
+			allocate(zfreq(npol))
+			zfreq = cmplx(omega,smegw)
+		end if
 
 	!eigenvalues and eigenvectors in the k mesh
 	allocate(ebands(w90basis,nkpt),keigv(nkpt,w90basis),nocpk(nkpt))
@@ -208,7 +228,7 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	if (systype .eq. "NP") gs = 2.0
 
 	!first pass: self-energy exchange part and Pi0(q,w), q = kpt(i)
-	allocate(selfxd(w90basis,nkpt),pold(nkpt,nomega))
+	allocate(selfxd(w90basis,nkpt),pold(nkpt,npol))
 	selfxd = 0d0
 	pold = 0d0
 
@@ -252,12 +272,12 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	else
 
 	!W0(q,w)
-	allocate(pol(nkpt,nomega),w0(nkpt,nomega),vqa(nkpt,nomega))
+	allocate(pol(nkpt,npol),w0(nkpt,npol),vqa(nkpt,npol))
 	pol = cmplx(gs*waux*pold)
 
 	!$omp parallel do default(shared) private(i)
 	do i=1,nkpt
-		call w0coul(kpt(i,:),nomega,rlat,ngrid,nkpt,coultypegw,edielgw,ktolgw,&
+		call w0coul(kpt(i,:),npol,rlat,ngrid,nkpt,coultypegw,edielgw,ktolgw,&
 			    pol(i,:),vqa(i,:),w0(i,:))
 	end do
 	!$omp end parallel do
@@ -267,8 +287,8 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	write(300,*)
 	call flush(300)
 
-	do i=1,nomega
-		write(302,*) omega(i),real(pol(1,i)),aimag(pol(1,i))
+	do i=1,npol
+		write(302,*) real(zfreq(i))+merge(aimag(zfreq(i)),0.0,gwfreq.eq."ppm"),real(pol(1,i)),aimag(pol(1,i))
 	end do
 
 	write(303,*) ngrid(1),ngrid(2),ngrid(3)
@@ -278,12 +298,62 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 		write(303,*) '#kpt n:',i,kpt(i,1),kpt(i,2),kpt(i,3)
 		write(303,*) '#Omega Re(Pi0(q,omega)) Im(Pi0(q,omega)) V(q) Re(W0(q,omega)) Im(W0(q,omega))'
 		write(303,*)
-		do j=1,nomega
-			write(303,"(6E18.8)") omega(j),real(pol(i,j)),aimag(pol(i,j)),vqa(i,j),real(w0(i,j)),aimag(w0(i,j))
+		do j=1,npol
+			write(303,"(6E18.8)") real(zfreq(j))+merge(aimag(zfreq(j)),0.0,gwfreq.eq."ppm"),&
+				real(pol(i,j)),aimag(pol(i,j)),&
+				vqa(i,j),real(w0(i,j)),aimag(w0(i,j))
 		end do
 		write(303,*)
 	end do
 	end if
+
+	! one pole for Wc = W0 - v: Wc(iu) = Wc(0) W^2/(u^2+W^2); the weight of the pole has the
+	! sign of the full frequency integral below (+Im W/pi)
+
+	if (gwfreq .eq. "ppm") then
+
+		allocate(ppmw(nkpt),ppmc(nkpt))
+
+		ppmw = 0.0
+
+		ppmc = 0.0
+
+		j = 0
+
+		do i=1,nkpt
+
+			! Wc = v**2 Pi/(1-v Pi), without the cancellation of W0 - v
+
+			wc0 = vqa(i,1)**2*pol(i,1)/(1.0-vqa(i,1)*pol(i,1))
+
+			wci = vqa(i,1)**2*pol(i,2)/(1.0-vqa(i,1)*pol(i,2))
+
+			if (real(wc0) .eq. 0.0) cycle
+
+			om2 = ppmomega**2*real(wci)/(real(wc0)-real(wci))
+
+			if (om2 .gt. 0.0) then
+
+				ppmw(i) = sqrt(om2)
+
+				ppmc(i) = 0.5*real(wc0)*ppmw(i)
+
+			else
+
+				j = j+1
+
+			end if
+
+		end do
+
+		if (root) write(300,"(A,I0,A,I0,A)") " plasmon-pole fit failed (no correlation) for ",j," of ",nkpt," q points"
+
+	else
+
+		allocate(ppmw(1),ppmc(1))
+
+	end if
+
 
 	!second pass: self-energy correlation part
 	!$omp parallel default(shared) private(il,i,row)
@@ -311,7 +381,7 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	call flush(300)
 	end if
 
-	deallocate(pol,w0,vqa)
+	deallocate(pol,w0,vqa,ppmw,ppmc)
 
 	end if
 
@@ -546,8 +616,8 @@ contains
 				df = enocp(fermishift,keigv(k,n)) - enocp(fermishift,peig(ipq(iq,k),l))
 				if (df .eq. 0.0) cycle
 				de = peig(ipq(iq,k),l) - keigv(k,n)
-				do w=1,nomega
-					pold(iq,w) = pold(iq,w) + real(df*m(n,l,k),8)/cmplx(omega(w)-de,smegw,8)
+				do w=1,npol
+					pold(iq,w) = pold(iq,w) + real(df*m(n,l,k),8)/cmplx(zfreq(w)-de,kind=8)
 				end do
 			end do
 		end do
@@ -566,7 +636,8 @@ contains
 	integer :: q,n,l,w
 	real :: em,en,domega,auxself2
 	complex :: auxself1
-	real :: wim(nomega)
+	integer :: nw
+	real :: wim(nomega),node(nomega)
 	complex(kind=8) :: s1,sc(w90basis)
 	real(kind=8) :: s2,dsc(w90basis)
 
@@ -576,9 +647,29 @@ contains
 
 	do q=1,nkpt
 
-		wim = aimag(w0(q,:))*domega
-		wim(1) = 0.5*wim(1)
-		wim(nomega) = 0.5*wim(nomega)
+		if (gwfreq .eq. "ppm") then
+
+			nw = 1
+
+			node(1) = ppmw(q)
+
+			wim(1) = ppmc(q)
+
+			if (ppmc(q) .eq. 0.0) cycle
+
+		else
+
+			nw = nomega
+
+			node = omega
+
+			wim = aimag(w0(q,:))*domega
+
+			wim(1) = 0.5*wim(1)
+
+			wim(nomega) = 0.5*wim(nomega)
+
+		end if
 
 		do l=1,w90basis
 			em = meig(imq(ik,q),l)
@@ -586,9 +677,9 @@ contains
 				en = keigv(ik,n)
 				s1 = 0d0
 				s2 = 0d0
-				do w=1,nomega
-					s1 = s1 + wim(w)*auxself1(fermishift,en,em,omega(w),smegw)
-					s2 = s2 + wim(w)*auxself2(fermishift,en,em,omega(w),smegw)
+				do w=1,nw
+					s1 = s1 + wim(w)*auxself1(fermishift,en,em,node(w),smegw)
+					s2 = s2 + wim(w)*auxself2(fermishift,en,em,node(w),smegw)
 				end do
 				sc(n) = sc(n) + s1*m(n,l,q)*waux
 				dsc(n) = dsc(n) + s2*m(n,l,q)*waux
