@@ -1,29 +1,29 @@
-# Intel ifort (oneAPI 2022.2 / ifort 2021.7) + Intel MPI + MKL + ELPA (OpenMP).
+# AMD AOCC 5.0.0 (flang) + AOCL 5.0.0 (BLIS, libFLAME, ScaLAPACK) + ELPA + OpenMPI (MPI+OpenMP).
 #
-# Before building:   module load elpa
-# (loads ifort, Intel MPI 2021.7 and MKL 2022.2, and sets ELPA_ROOT).
-# The installed ELPA was built with these same ifort/Intel MPI/MKL ScaLAPACK.
+# Copy to ../makefile.inc and build with: make -j8 main && make pp
+# OpenMPI and ELPA must be built with the same flang (the Fortran .mod files
+# of gfortran/ifort builds cannot be read).
 
-FOR=mpiifort
-OMP=-qopenmp -shared-intel
+AOCC ?= /opt/AMD/aocc-compiler-5.0.0
+AOCL ?= /opt/AMD/aocl/aocl-linux-aocc-5.0.0/aocc
+MPI_ROOT ?= /opt/programs/openmpi-aocc/4.1.8
+ELPA_ROOT := /opt/programs/elpa-aocc/2026.02.002
+ELPA_VERSION := 2026.02.002
 
-# ifort ignores -J; the makefile only switches to -module for ifx, so force it
-# here (override keeps the makefile's later assignment from replacing it).
-override MOD_OUT_FLAG = -module ./build
+FOR=$(MPI_ROOT)/bin/mpifort
+OMP=-fopenmp -mcmodel=large
 
-# ELPA installation (exported by "module load elpa"; fallback path below).
-ELPA_ROOT ?= /opt/programs/elpa/2026.02.002
-ELPA_VERSION ?= 2026.02.002
-
-# OpenMP-enabled ELPA, as required by the README (code passes nthreads to ELPA).
 ELPA_FCFLAGS = -I$(ELPA_ROOT)/include/elpa_openmp-$(ELPA_VERSION)/modules
 ELPA_LDFLAGS = -L$(ELPA_ROOT)/lib -lelpa_openmp -Wl,-rpath,$(ELPA_ROOT)/lib
 
-# Fortran API version requested in elpa_init (ELPA 2026.02 supports it).
+# Fortran API version requested in elpa_init
 ELPA_API_VERSION = 20211125
 
-# MKL replaces BLAS/LAPACK (threaded) and also supplies ScaLAPACK/BLACS for Intel MPI.
-LIBS=$(ELPA_LDFLAGS) -qmkl=parallel -lmkl_scalapack_lp64 -lmkl_blacs_intelmpi_lp64
-EXTRA=-DMPI -DMKL -DELPA -DELPA_API_VERSION=$(ELPA_API_VERSION) $(ELPA_FCFLAGS)
+AOCL_LDFLAGS = -L$(AOCL)/lib -lscalapack -lflame -laoclutils -lblis-mt -lstdc++ -lm \
+	-Wl,-rpath,$(AOCL)/lib -Wl,-rpath,$(AOCC)/lib -Wl,-rpath,$(MPI_ROOT)/lib
+
+LIBS=$(ELPA_LDFLAGS) $(AOCL_LDFLAGS)
+EXTRA=-DMPI -DAOCL -DELPA -DELPA_API_VERSION=$(ELPA_API_VERSION) $(ELPA_FCFLAGS)
 DIR=./bin/
-COND=-fpp -O2
+# -march=znver2: Ryzen 3000 (Zen 2); change it for another CPU
+COND=-cpp -O3 -march=znver2

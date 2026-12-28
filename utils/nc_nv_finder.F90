@@ -2,7 +2,7 @@
 !gfortran nc_nv_finder.f90 -o nc_nv_finder.x
 !nc_nv_finder.x  < input >> input
 
-INCLUDE "../src/subroutines/module_input_read.F90" 
+#include "../src/subroutines/module_input_read.F90"
 
 program main
 
