@@ -227,7 +227,7 @@ program main
         endif
 #endif
 		call boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc,mag,mshift,dft,nocpf,fermishift, &
-                           mu0,muf,nmu,btemp,klat,elft,hlft)
+                           mu0,muf,nmu,btemp,klat,elft,hlft,sysdim)
                            
                write(2077,*) "Boltzmann transport calculations finished"
                call flush(2077)            

@@ -1,5 +1,5 @@
 subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc,mag,mshift,dft,nocpf,fermishift, &
-                           mu0,muf,nmu,btemp,klat,elft,hlft)
+                           mu0,muf,nmu,btemp,klat,elft,hlft,sysdim)
 
 	use omp_lib
 	use hamiltonian_input_variables
@@ -49,6 +49,10 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
 	real,allocatable,dimension(:,:) :: kij,seij,sij,ztij,pfij,sigsij
 	real,allocatable,dimension(:,:) :: sijaux,kijaux
 	real :: auxkij,auxsij,auxseij,auxpfij
+	character(len=5) :: sysdim
+	integer :: ndim_zt !periodic directions: ZT is 0/0 along the others
+	character(len=2),parameter :: axis(3) = (/"xx","yy","zz"/)
+
 	real :: dfermidist,df1
 	
 	real,parameter :: keV = 8.617330350E-5  !Boltzmann's constant eV/K
@@ -480,7 +484,11 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
 	write(301,*) "#","  ", "mu","  ","xx","  ","yy","  ","zz"
 	write(302,*) "#","  ", "mu","  ","xx","  ","yy","  ","zz"
 	write(303,*) "#","  ", "mu","  ","xx","  ","yy","  ","zz"
-	write(304,*) "#","  ", "mu","  ","xx","  ","yy","  ","zz"				
+	ndim_zt = 3
+	if (trim(sysdim) .eq. "2D") ndim_zt = 2
+	if (trim(sysdim) .eq. "1D") ndim_zt = 1
+
+	write(304,*) "#","  ", "mu",("  ",trim(axis(j)),j=1,ndim_zt)
 
    	!"(7F15.8)"
    	do i=1,nmu
@@ -489,7 +497,7 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
      		write(301,"(1F18.6,3E18.8)") mu(i),seij(i,1),seij(i,2),seij(i,3)
      		write(302,"(1F18.6,3E18.8)") mu(i),kijaux(i,1),kijaux(i,2),kijaux(i,3)		
    		write(303,"(1F18.6,3E18.8)") mu(i),pfij(i,1),pfij(i,2),pfij(i,3)
-   		write(304,"(1F18.6,3E18.8)") mu(i),ztij(i,1),ztij(i,2),ztij(i,3)
+   		write(304,"(1F18.6,3E18.8)") mu(i),ztij(i,1:ndim_zt)
    		  		   		   	
    	end do
    	
