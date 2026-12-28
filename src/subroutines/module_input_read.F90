@@ -670,7 +670,7 @@ subroutine input_read
 	tpv_cellavg = .false.
 	! direct BSE kernel of an M x M supercell run: sum over the M^2 classes of the transfer q + Gamma_SC/Gamma_UC (M = BSE_QFOLD); 1 = the shortest image only
 	bse_qfold = 1
-	! number of lowest BSE eigenpairs the ELPA solvers (BSE_ALGO= elpa1, elpa2) compute; 0 = all of them
+	! number of lowest BSE eigenpairs computed by ELPA, cheevr and cheevx (BSE_NSTATES=); 0 = all of them
 	bse_nstates = 0
 
 	st = 0.0
@@ -1383,7 +1383,8 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 #ifdef MPI
         use mpi
 #endif
-	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates,gwcorflag,efmassalgo,projalgo
+	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates, &
+				   gwcorflag,efmassalgo,projalgo
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
 	integer :: unitout

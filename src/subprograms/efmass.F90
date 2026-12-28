@@ -248,7 +248,8 @@ subroutine efmass(nthreads,dft,outputfolder,params,emfile,nocpf,fermishift,exc,m
                 write(300,"(3F15.4,I8,1F15.4)") kx,ky,kz,nbnd(i),eigv(nbnd(i))
                 write(300,*)               
                 write(300,*) "Effective Mass Tensor "
-                if (degenerate) write(300,*) "WARNING: degenerate band: tensor valid only if the degenerate bands coincide around this k (e.g. spin degeneracy)"
+                if (degenerate) write(300,*) "WARNING: degenerate band: tensor valid only if the degenerate ", &
+                        "bands coincide around this k (e.g. spin degeneracy)"
                 if (singular) write(300,*) "WARNING: singular Hessian (flat direction), tensor not defined"
                 if (trim(sysdim) .eq. "2D") then
                   write(300,"(3F15.4)") real(emtensor(1,1)), real(emtensor(1,2))
