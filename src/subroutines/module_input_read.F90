@@ -1390,7 +1390,8 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
         use mpi
 #endif
 	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates, &
-				   gwcorflag,efmassalgo,projalgo
+				   gwcorflag,efmassalgo,projalgo,bsecenterfile,bseff,bsefffile, &
+				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype,bsermatkey
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
 	integer :: unitout
@@ -1420,7 +1421,6 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	!character(len=70) :: diein    !ambiente dieletrico
 	character(len=70) :: outputfolder    !pasta saida
 	character(len=70) :: calcparms
-	character(len=70) :: meshtype
 	character(len=70) :: meshgen
 	character(len=10) :: coultype
 	character(len=5) :: sysdim
@@ -1538,6 +1538,8 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,*) "K-MESH"
 	write(unitout,*)
 	write(unitout,"(A11,A15)") "KMESH_GEN= ", meshgen
+	write(unitout,"(A11,A15)") "MESH_TYPE= ", meshtype
+	write(unitout,"(A4,F10.4)") "RK= ", rk
 	write(unitout,"(A5,I0)") "NGX= ", ngrid(1)
 	write(unitout,"(A5,I0)") "NGY= ", ngrid(2)
 	write(unitout,"(A5,I0)") "NGZ= ", ngrid(3)
@@ -1555,6 +1557,17 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,*) "BSE/OPTICAL PROPERTIES"
 	write(unitout,*)
 	write(unitout,"(A10,A12)") "BSE_ALGO= ", bsealgo
+	write(unitout,"(A)") "BSE_CENTER_FILE= "//trim(bsecenterfile)
+	! BSE_RMAT_FILE= is the same file name given with the other key
+	if (bsermatkey) write(unitout,"(A)") "BSE_RMAT_FILE= "//trim(bsecenterfile)
+	write(unitout,"(A8,L1)") "BSE_FF= ",bseff
+	write(unitout,"(A)") "BSE_FF_FILE= "//trim(bsefffile)
+	write(unitout,"(A17,L1)") "BSE_FF_EXCHANGE= ",bseffexch
+	write(unitout,"(A13,F10.4)") "BSE_FF_ECUT= ",bseffecut
+	write(unitout,"(A17,L1)") "BSE_CENTER_GRAD= ",bsecentgrad
+	write(unitout,"(A)") "BSE_EPH_FILE= "//trim(bse_eph_file)
+	write(unitout,"(A13,F10.6)") "BSE_EPH_ETA= ",bse_eph_eta
+	write(unitout,"(A14,F10.4)") "BSE_EPH_TEMP= ",bse_eph_temp
 	write(unitout,"(A14,I0)") "BSE_NSTATES= ", bse_nstates
 	write(unitout,"(A15,A12)") "BSE_KPATH_MPI= ", bsekpathmpi
 	write(unitout,"(A22,L1)") "BSE_KPATH_CHECKPOINT= ", bsekpathcheckpoint
@@ -1650,7 +1663,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A9,F8.4)") "SIGMA_GW= ", smegw	
 	write(unitout,"(A16,A5)") "COULOMB_POT_GW= ",coultypegw
 	write(unitout,"(A13,L1)") "SELF_X_ONLY= ",selfxonly
-	!write(unitout,"(A9,F8.4)") "IFACTOR= ",ifactor					
+	write(unitout,"(A9,F8.4)") "IFACTOR= ",ifactor					
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR GW COULOMB POTENTIALS"
 	write(unitout,*)
