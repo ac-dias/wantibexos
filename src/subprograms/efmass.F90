@@ -22,6 +22,7 @@ subroutine efmass_num(nthreads,dft,outputfolder,params,emfile,h,nocpf,fermishift
 	integer,allocatable,dimension(:) :: nbnd
 	real :: flag
 	real,dimension(3,3) :: emtensor
+	logical :: singular
 	character(len=1) :: coordtype,dft
 	real :: kx,ky,kz,h
 	
@@ -88,19 +89,21 @@ subroutine efmass_num(nthreads,dft,outputfolder,params,emfile,h,nocpf,fermishift
 	
 	do i=1,n
 	
+		if (nbnd(i) .lt. 1 .or. nbnd(i) .gt. w90basis) stop "EM_FILE: band number out of range"
 		kx= kpt(i,1)
 		ky= kpt(i,2)
 		kz= kpt(i,3)
 		
 		
 		call num_effective_mass_calculator(dft,systype,nthreads,scs,exc,kx,ky,kz,ffactor,w90basis,nvec,rlat,rvec,hopmatrices,&
-                                     ihopmatrices,ovp,efermi,eigvm,nbnd(i),h,emtensor,nocpf,fermishift,mag)
+                                     ihopmatrices,ovp,efermi,eigvm,nbnd(i),h,emtensor,nocpf,fermishift,mag,sysdim,singular)
 		
 	        write(300,*) "##################################################################" 
                 write(300,*) "kx,ky,kz,band number,energy" 
-                write(300,"(3F15.4,I0,1F15.4)") kx,ky,kz,nbnd(i),eigvm(nbnd(i))
+                write(300,"(3F15.4,I8,1F15.4)") kx,ky,kz,nbnd(i),eigvm(nbnd(i))
                 write(300,*)               
                 write(300,*) "Effective Mass Tensor "
+                if (singular) write(300,*) "WARNING: singular Hessian (flat direction), tensor not defined"
                 if (trim(sysdim) .eq. "2D") then
                   write(300,"(3F15.4)") real(emtensor(1,1)), real(emtensor(1,2))
                   write(300,"(3F15.4)") real(emtensor(2,1)), real(emtensor(2,2))               
@@ -158,7 +161,11 @@ subroutine efmass(nthreads,dft,outputfolder,params,emfile,nocpf,fermishift,exc,m
 	real,allocatable,dimension(:,:) :: kpt
 	integer,allocatable,dimension(:) :: nbnd
 	real :: flag
-	complex,dimension(3,3) :: emtensor
+	real,dimension(3,3) :: emtensor,hess
+	real,allocatable,dimension(:) :: eps
+	logical :: degenerate,singular
+	integer :: nocc
+	real :: noscs
 	character(len=1) :: coordtype,dft
 	real :: kx,ky,kz
 	real,dimension(3) :: mag
@@ -189,7 +196,7 @@ subroutine efmass(nthreads,dft,outputfolder,params,emfile,nocpf,fermishift,exc,m
 
 	end select	
 	
-	allocate(autovetores(w90basis,w90basis),eigv(w90basis))
+	allocate(autovetores(w90basis,w90basis),eigv(w90basis),eps(w90basis))
 	
 	!reading efective mass input file
 	read(202,*) n
@@ -218,8 +225,6 @@ subroutine efmass(nthreads,dft,outputfolder,params,emfile,nocpf,fermishift,exc,m
 		continue
 	end if
 	
-	write(*,*) sysdim
-	write(*,*) coordtype
 	
 	do i=1,n
 	
@@ -227,17 +232,24 @@ subroutine efmass(nthreads,dft,outputfolder,params,emfile,nocpf,fermishift,exc,m
 		ky= kpt(i,2)
 		kz= kpt(i,3)
 		
-		call eigsys(nthreads,dft,systype,scs,exc,nocp,ffactor,kx,ky,kz,w90basis,nvec,rlat,rvec,hopmatrices,&
+		if (nbnd(i) .lt. 1 .or. nbnd(i) .gt. w90basis) stop "EM_FILE: band number out of range"
+		!derivatives are taken on H(k) itself, so the bands are computed without the scissor
+		noscs = 0.0
+		nocc = w90basis
+		call eigsys(nthreads,dft,systype,noscs,exc,nocc,ffactor,kx,ky,kz,w90basis,nvec,rlat,rvec,hopmatrices,&
 		            ihopmatrices,ovp,efermi,eigv,autovetores,nocpf,fermishift,mag)
-		
-		call effective_mass_calculator(dft,systype,kx,ky,kz,ffactor,w90basis,autovetores(nbnd(i),:),nvec,&
-                                               rlat,rvec,hopmatrices,ihopmatrices,ovp,exc,mag,emtensor)
-                                               
+		eps = eigv + efermi + fermishift
+		call effective_mass_calculator(dft,systype,kx,ky,kz,ffactor,w90basis,nvec,rlat,rvec,hopmatrices,&
+                                               ihopmatrices,ovp,exc,mag,eps,autovetores,nbnd(i),hess,degenerate)
+		call mass_from_hessian(hess,sysdim,emtensor,singular)
+		if (nbnd(i) .gt. nocc) eigv(nbnd(i)) = eigv(nbnd(i)) + scs
                 write(300,*) "##################################################################" 
                 write(300,*) "kx,ky,kz,band number,energy" 
                 write(300,"(3F15.4,I8,1F15.4)") kx,ky,kz,nbnd(i),eigv(nbnd(i))
                 write(300,*)               
                 write(300,*) "Effective Mass Tensor "
+                if (degenerate) write(300,*) "WARNING: degenerate band: tensor valid only if the degenerate bands coincide around this k (e.g. spin degeneracy)"
+                if (singular) write(300,*) "WARNING: singular Hessian (flat direction), tensor not defined"
                 if (trim(sysdim) .eq. "2D") then
                   write(300,"(3F15.4)") real(emtensor(1,1)), real(emtensor(1,2))
                   write(300,"(3F15.4)") real(emtensor(2,1)), real(emtensor(2,2))               

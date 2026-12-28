@@ -209,9 +209,11 @@ program main
         endif
 #endif
 
-	 !call efmass(nthreads,dft,outputfolder,params,emfile,dk,nocpf,fermishift,exc,mag,sysdim)
-	 
-	 call efmass_num(nthreads,dft,outputfolder,params,emfile,dk,nocpf,fermishift,exc,mag,sysdim)
+	 if (efmassalgo .eq. "num") then
+	  call efmass_num(nthreads,dft,outputfolder,params,emfile,dk,nocpf,fermishift,exc,mag,sysdim)
+	 else
+	  call efmass(nthreads,dft,outputfolder,params,emfile,nocpf,fermishift,exc,mag,sysdim)
+	 end if
 
 	 write(2077,*) "Effective Mass Tensor finished"
          call flush(2077)

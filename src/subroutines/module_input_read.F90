@@ -496,6 +496,7 @@ module input_variables
 	logical :: gwbsebnd
 	logical :: selfxonly
 	logical :: gwcorflag !GW_COR=
+	character(len=16) :: efmassalgo !EF_MASS_ALGO= an or num
 	
 	integer :: nomega
 	real :: omegamax
@@ -718,6 +719,7 @@ subroutine input_read
 	gwbnduse = .false.
 	gwbsebnd = .false.
 	gwcorflag = .false.
+	efmassalgo = "an"
 	selfxonly = .false.
 	
 	nomega = 300
@@ -865,6 +867,11 @@ subroutine input_read
 
 		read(b,*) emt 	
 	
+	case ("EF_MASS_ALGO=")
+
+		read(b,*) efmassalgo
+		if (efmassalgo .ne. "an" .and. efmassalgo .ne. "num") stop "EF_MASS_ALGO= must be an or num"
+
 	case ("EM_FILE=")
 
 		read(b,*) emfile 	
@@ -1369,7 +1376,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 #ifdef MPI
         use mpi
 #endif
-	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates,gwcorflag
+	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates,gwcorflag,efmassalgo
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
 	integer :: unitout
@@ -1503,6 +1510,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A6,L1)") "CPOL= ",cpol
 	!write(unitout,"(A5,L1)") "PCE= ",pce
 	write(unitout,"(A11,L1)") "EM_TENSOR= ",emt
+	write(unitout,"(A)") "EF_MASS_ALGO= "//trim(efmassalgo)
 	write(unitout,"(A10,L1)") "SPIN_TXT= ",spintxt
 	write(unitout,"(A7,L1)") "BOLTZ= ",boltz
 	write(unitout,"(A9,L1)") "GW_MESH= ",gwmesh
