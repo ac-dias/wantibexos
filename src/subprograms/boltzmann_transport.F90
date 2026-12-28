@@ -40,6 +40,8 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
 	real,allocatable,dimension(:) :: enint
 	real,allocatable,dimension(:) :: mu
 	real,allocatable,dimension(:,:,:)  :: elvel
+	real,allocatable,dimension(:,:,:)  :: szero
+	real,dimension(:),allocatable :: egen
 	real,allocatable,dimension(:,:) :: tdfres
 	real,allocatable,dimension(:,:) :: dfermi
 	
@@ -228,19 +230,27 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
    	deallocate(eaux,vaux)
    	
    	allocate(elvel(w90basis,ngkpt,3))
+	allocate(egen(w90basis))
    	
-   	!$omp parallel do default(shared) private(i,j)
+	allocate(szero(nvec,w90basis,w90basis))
+	szero = 0.0
+
+   	!$omp parallel do default(shared) private(i,j,egen)
    	do i=1,ngkpt
-   	 do j=1,w90basis
-   	 
-   	 	call bndvel(kpts(i,1),kpts(i,2),kpts(i,3),ffactor,w90basis,nvec,rlat,rvec,hopmatrices,&
-	                     ihopmatrices,autovetores(i,j,:),elvel(j,i,1),elvel(j,i,2),elvel(j,i,3))
-   	 
-   	 	!write(401,*) elvel(j,i,1),elvel(j,i,2),elvel(j,i,3)
-   	 
-   	 end do
+
+		!eigenvalues in the reference of the input Hamiltonian: undo the Fermi shift and the scissor of eigsys
+		do j=1,w90basis
+			egen(j) = autovalores(i,j) + efermi + fermishift
+			if (j .gt. nocpj(i)) egen(j) = egen(j) - scs
+		end do
+
+		call bndvel(dft,systype,exc,mag,kpts(i,1),kpts(i,2),kpts(i,3),ffactor,w90basis,nvec,rlat,rvec,&
+		            hopmatrices,ihopmatrices,ovp,szero,egen,autovetores(i,:,:),elvel(:,i,1),elvel(:,i,2),elvel(:,i,3))
+
    	end do
 	!$omp end parallel do
+
+	deallocate(szero)
 	
 	write(400,*) 'band velocities calculated'
 	call flush(400)	

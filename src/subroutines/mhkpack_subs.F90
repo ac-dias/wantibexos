@@ -403,7 +403,7 @@ subroutine recvec(rlat1,rlat2,rlat3,blat1,blat2,blat3) !calcula os vetores da re
 	call prodvec(rlat3,rlat1,v31)
 	call prodvec(rlat1,rlat2,v12)
 
-	vol= abs((rlat1(1)*v23(1))+(rlat1(2)*v23(2))+(rlat1(3)*v23(3)))
+	vol= (rlat1(1)*v23(1))+(rlat1(2)*v23(2))+(rlat1(3)*v23(3))
 
 	blat1 = ((2.0*pi)/vol)*v23
 	blat2 = ((2.0*pi)/vol)*v31
@@ -665,6 +665,9 @@ subroutine monhkhorst_pack_adp(n1,n2,n3,shift,rlat1,rlat2,rlat3,kpt)
 	end do
 
 end subroutine monhkhorst_pack_adp
+
+
+
 
 
 

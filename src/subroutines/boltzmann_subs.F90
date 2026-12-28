@@ -404,37 +404,86 @@ end subroutine tdf
 
 
 
-subroutine bndvel(kx,ky,kz,ffactor,w90basis,nvec,rlat,rvec,hopmatrices,&
-		    ihopmatrices,wf,vx,vy,vz) !calculate band velocity (angstrom/s)
-
+! band velocities (angstrom/s) of all the bands at one k point:
+!   v_n = c_n^+ (dH/dk - E_n dS/dk) c_n / hbar
+! dS/dk exists only for the non-orthogonal basis (DFT= "S"). E_n (egen) is the eigenvalue of H c = E S c in the
+! energy reference of the input Hamiltonian (the caller undoes the Fermi level shift and the scissor). For the
+! diagonal element the orbital positions cancel, so the lattice gauge of hlm is enough.
+subroutine bndvel(dft,systype,exc,mag,kx,ky,kz,ffactor,w90basis,nvec,rlat,rvec,hopmatrices,&
+		    ihopmatrices,ovp,szero,egen,wf,vx,vy,vz)
 
 	implicit none
 	real,parameter :: hbar = 6.582119569E-16 !hbar planck's constant
-	integer :: i,j,k
+	character(len=1) :: dft
+	character(len=4) :: systype
+	real :: exc
+	real,dimension(3) :: mag
+	integer :: n
 	integer :: w90basis,nvec
 	real :: kx,ky,kz
 	integer,dimension(nvec) :: ffactor
 	real,dimension(3,3) :: rlat
 	real,dimension(nvec,3) :: rvec
-	
-	complex,dimension(w90basis,w90basis) :: hx,hy,hz
-	complex,dimension(w90basis) :: wf
-	
-	real,dimension(nvec,w90basis,w90basis) :: hopmatrices,ihopmatrices
+	real,dimension(nvec,w90basis,w90basis) :: hopmatrices,ihopmatrices,ovp,szero !szero: zeros
+	real,dimension(w90basis) :: egen,vx,vy,vz
+	complex,dimension(w90basis,w90basis) :: wf !(band,basis function), as given by eigsys
+	complex,dimension(w90basis) :: c
+	complex :: hres,sres
+	complex,allocatable,dimension(:,:) :: hx,hy,hz,sx,sy,sz,dexc
 
-	
-	real :: vx,vy,vz	
-	
+	allocate(hx(w90basis,w90basis),hy(w90basis,w90basis),hz(w90basis,w90basis))
+
 	call  hlm(kx,ky,kz,ffactor,w90basis,nvec,rlat,rvec,hopmatrices,&
 		    ihopmatrices,hx,hy,hz)
-		    
-	call sandwich(w90basis,wf,hx,wf,vx)
-	call sandwich(w90basis,wf,hy,wf,vy)
-	call sandwich(w90basis,wf,hz,wf,vz)	
-	
+
+	if (dft .eq. "S") then
+
+		allocate(sx(w90basis,w90basis),sy(w90basis,w90basis),sz(w90basis,w90basis))
+
+		call  hlm(kx,ky,kz,ffactor,w90basis,nvec,rlat,rvec,ovp,szero,sx,sy,sz)
+
+		!the exchange field is linear in S(k), so it also contributes to dH/dk
+		if (abs(exc) .gt. 0.0) then
+
+			allocate(dexc(w90basis,w90basis))
+			call spin_exchange(w90basis,dft,systype,exc,mag,sx,dexc)
+			hx = hx + dexc
+			call spin_exchange(w90basis,dft,systype,exc,mag,sy,dexc)
+			hy = hy + dexc
+			call spin_exchange(w90basis,dft,systype,exc,mag,sz,dexc)
+			hz = hz + dexc
+
+		end if
+
+	end if
+
+	do n=1,w90basis
+
+		c = wf(n,:)
+
+		call sandwich(w90basis,c,hx,c,hres)
+		vx(n) = real(hres)
+		call sandwich(w90basis,c,hy,c,hres)
+		vy(n) = real(hres)
+		call sandwich(w90basis,c,hz,c,hres)
+		vz(n) = real(hres)
+
+		if (dft .eq. "S") then
+
+			call sandwich(w90basis,c,sx,c,sres)
+			vx(n) = vx(n) - egen(n)*real(sres)
+			call sandwich(w90basis,c,sy,c,sres)
+			vy(n) = vy(n) - egen(n)*real(sres)
+			call sandwich(w90basis,c,sz,c,sres)
+			vz(n) = vz(n) - egen(n)*real(sres)
+
+		end if
+
+	end do
+
 	vx = vx/hbar
 	vy = vy/hbar
-	vz = vz/hbar 	    
+	vz = vz/hbar
 
 end subroutine bndvel
 

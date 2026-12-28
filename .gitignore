@@ -1,0 +1,8 @@
+CLAUDE.md
+*.md
+!README.md
+*.tex
+/transporte_wtb.pdf
+/bin/*
+!/bin/readme.txt
+/build/

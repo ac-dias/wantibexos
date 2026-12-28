@@ -408,6 +408,8 @@ function v2dlavg(kpt1,kpt2,ediel,ngrid,rlat,tolr)
 end function v2dlavg
 
 
+
+
 ! Exact average of 1/|q| over the centered 2D mesh parallelogram.
 ! In its plane, div(q/|q|)=1/|q|. On an edge the outward-normal
 ! component of q is its constant distance h from the origin, so the

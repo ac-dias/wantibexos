@@ -1,68 +1,4 @@
-!############subroutines################
 
-!INCLUDE "./subroutines/berry_curvature_subs.F90"
-!INCLUDE "./subroutines/bse_subs.F90"
-!INCLUDE "./subroutines/bse_subs_kpath.F90"
-!INCLUDE "./subroutines/coulomb_pot.F90"
-!INCLUDE "./subroutines/diel-pp-subs.F90"
-!INCLUDE "./subroutines/dos_subs.F90"
-!INCLUDE "./subroutines/general_subs.F90"
-!INCLUDE "./subroutines/mhkpack_subs.F90"
-!INCLUDE "./subroutines/module_input_read.F90"
-!INCLUDE "./subroutines/optics.F90"
-
-!!INCLUDE "./subroutines/lowdin.F90"
-
-!INCLUDE "./subroutines/hamiltonian_tb.F90"
-!INCLUDE "./subroutines/bse_subs_temp.F90"
-!INCLUDE "./subroutines/pce-subs.F90"
-!INCLUDE "./subroutines/efmass-subs.F90"
-!INCLUDE "./subroutines/spin_txt_subs.F90"
-!INCLUDE "./subroutines/hamiltonians.F90"
-!INCLUDE "./subroutines/boltzmann_subs.F90"
-
-!############subprograms##################
-
-!INCLUDE "./subprograms/bands-kpath-tool.F90"
-
-!INCLUDE "./subprograms/berry_curvature_bz-tool.F90"
-!INCLUDE "./subprograms/berry_curvature_kpath-tool.F90"
-
-!INCLUDE "./subprograms/bse_diel-tool.F90"
-!INCLUDE "./subprograms/bse_diel-tool-pol.F90"
-!INCLUDE "./subprograms/bse_kpath-tool.F90"
-!INCLUDE "./subprograms/bse_kpath-tool-temp.F90"
-
-
-!INCLUDE "./subprograms/bse_solver-tool-diel.F90"
-!INCLUDE "./subprograms/bse_solver-tool-diel-temp.F90"
-
-
-!!INCLUDE "./subprograms/bse_solver-tool-pol.F90"
-
-!INCLUDE "./subprograms/diel-pp.F90"
-!INCLUDE "./subprograms/diel-pp-pol.F90"
-!INCLUDE "./subprograms/diel-pp-bse.F90"
-!INCLUDE "./subprograms/diel-pp-bse-pol.F90"
-!INCLUDE "./subprograms/exciton_lifetime.F90"
-
-!INCLUDE "./subprograms/sp_diel-tool.F90"
-!INCLUDE "./subprograms/sp_diel-tool-pol.F90"
-!INCLUDE "./subprograms/sp_opt_bz-tool.F90"
-!INCLUDE "./subprograms/sp_solver-tool-diel.F90"
-
-!!INCLUDE "./subprograms/sp_solver-tool-pol.F90"
-
-
-!INCLUDE "./subprograms/tdos-tool-stxt.F90"
-!INCLUDE "./subprograms/pce-code.F90"
-!INCLUDE "./subprograms/efmass.F90"
-!INCLUDE "./subprograms/boltzmann_transport.F90"
-
-!!INCLUDE "./subprograms/spin_txt.F90"
-
-
-!ifort tbt_main.F90 -o tbt.x -mkl -qopenmp -shared-intel
 program main
 
 #ifdef MPI
@@ -169,7 +105,8 @@ program main
 		     dk,nocpf,fermishift,bsealgo,bsekpathmpi,bsekpathcheckpoint,bsekpathcheckpointfile,spintxt,meshgen,exc,mag,boltz,nmu,nsteps,mu0,&
 		     bsehamwrite,bsehamread,bsehamfile,&
 		     muf,btemp,klat,elft,hlft,smeboltz,ni,ns,edielgw,r0gw,lcgw,ezgw,wgw,coultypegw,&
-		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,ifactor)
+		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,ifactor,&
+		     rnmgw,gwalgo)
 		     
    
 
@@ -192,46 +129,31 @@ program main
           call mpi_abort(MPI_Comm_World,1, MPIError)
          endif
 #endif
-	  !call gw_pi0_calc(nthreads,outputfolder,ngrid,smegw,params,&
-          !             exc,mshift,nocpf,fermishift,dft,mag,&
-          !             nomega,omegamax,sysdim)
+
+                       
+	select case(gwalgo)
 	
-	 !call gwmeshcalc(nthreads,outputfolder,calcparms,ngrid,smegw,ktolgw,params,edielgw,&
-          !             exc,mshift,coultypegw,ezgw,wgw,r0gw,lcgw,rk,meshtype,nocpf,fermishift,dft,mag,&
-           !            nomega,omegamax,sysdim,selfxonly)
-                       
-	 !call sgw(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
-          !             exc,mshift,coultypegw,ezgw,wgw,r0gw,lcgw,rk,meshtype,nocpf,fermishift,dft,mag,&
-           !            nomega,omegamax,sysdim,selfxonly) 
-                       
-	 call sgw_mesh(nthreads,outputfolder,ngrid,ifactor,smegw,ktolgw,params,edielgw,&
+	case("normal")
+	
+	 call sgw_mesh_normal(nthreads,outputfolder,ngrid,ifactor,smegw,ktolgw,params,edielgw,&
                        exc,mshift,coultypegw,ezgw,wgw,r0gw,lcgw,rk,meshtype,nocpf,fermishift,dft,mag,&
-                       nomega,omegamax,sysdim,selfxonly)                                               
+                       nomega,omegamax,sysdim,selfxonly,rnmgw)
+	
+	case default
+
+                       
+	 call sgw_mesh_fast(nthreads,outputfolder,ngrid,ifactor,smegw,ktolgw,params,edielgw,&
+                       exc,mshift,coultypegw,ezgw,wgw,r0gw,lcgw,rk,meshtype,nocpf,fermishift,dft,mag,&
+                       nomega,omegamax,sysdim,selfxonly,rnmgw)   
+                       
+       end select                                               
 	
 	 write(2077,*) "G0W0 k-mesh finished"
          call flush(2077)
 	
 	end if	
 	
-	!if (gwbnd) then
-	
-	  !call gw_pi0_calc(nthreads,outputfolder,ngrid,smegw,params,&
-          !             exc,mshift,nocpf,fermishift,dft,mag,&
-          !             nomega,omegamax,sysdim)
-	
-	 !call gwmeshcalc(nthreads,outputfolder,calcparms,ngrid,smegw,ktolgw,params,edielgw,&
-          !             exc,mshift,coultypegw,ezgw,wgw,r0gw,lcgw,rk,meshtype,nocpf,fermishift,dft,mag,&
-           !            nomega,omegamax,sysdim,selfxonly)
-                       
-	 !call sgw_bnd(nthreads,outputfolder,ngrid,smegw,ktolgw,params,kpaths,edielgw,&
-          !             exc,mshift,coultypegw,ezgw,wgw,r0gw,lcgw,rk,meshtype,nocpf,fermishift,dft,mag,&
-           !            nomega,omegamax,sysdim,selfxonly)                       
-	
-	 !write(2077,*) "G0W0 k-path finished"
-         !call flush(2077)
-	
-	!end if		
-	
+		
 
 
 	if (bandscalc) then
@@ -414,7 +336,7 @@ program main
 
 	if (berryk) then
 
-	 call berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishift,exc,mag)
+	 call berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishift,exc,mag,bsecenterfile)
 
 	 write(2077,*) "Berry curvature in kpath finished"
          call flush(2077)
@@ -423,7 +345,7 @@ program main
 
 	if (berrybz) then
 
-	 call berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,fermishift,meshgen,exc,mag)
+	 call berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,fermishift,meshgen,exc,mag,bsecenterfile)
 
 	 write(2077,*) "Berry curvature in BZ finished"
          call flush(2077)

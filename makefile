@@ -45,7 +45,9 @@ SUBROUTINE_NAMES := \
     emission_subs \
     coulomb_pot_gw \
     gw_subs \
-    bcast_input_read 
+    bcast_input_read \
+    fourier_interpolation_sub \
+    2d_bz_subs \
 
 SUBPROGRAM_NAMES := \
     bands-kpath-tool \
@@ -70,7 +72,8 @@ SUBPROGRAM_NAMES := \
     sp_solver-tool-diel \
     boltzmann_transport \
     emission_PL \
-    s_gw_mesh 
+    s_gw_mesh_fast \
+    s_gw_mesh_normal 
 
 SUBROUTINE_OBJS := $(foreach name,$(SUBROUTINE_NAMES),$(BUILD_DIR)/subroutines/$(name).o)
 SUBPROGRAM_OBJS := $(foreach name,$(SUBPROGRAM_NAMES),$(BUILD_DIR)/subprograms/$(name).o)
@@ -80,6 +83,8 @@ $(filter-out $(INPUT_MODULE_OBJ),$(MODULE_OBJECTS)): $(INPUT_MODULE_OBJ)
 
 $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(BUILD_DIR)/subroutines/bse_q_optics.o $(BUILD_DIR)/subroutines/bse_eph_subs.o
 $(BUILD_DIR)/subprograms/bse_solver-tool-diel-temp.o: $(BUILD_DIR)/subroutines/bse_eph_subs.o
+$(BUILD_DIR)/subroutines/berry_curvature_subs.o: $(BUILD_DIR)/subroutines/bse_q_optics.o
+$(BUILD_DIR)/subprograms/berry_curvature_bz-tool.o $(BUILD_DIR)/subprograms/berry_curvature_kpath-tool.o: $(BUILD_DIR)/subroutines/berry_curvature_subs.o
 $(BUILD_DIR)/subroutines/bse_subs.o: $(BUILD_DIR)/subroutines/bse_q_optics.o
 $(BUILD_DIR)/subroutines/bse_subs.o $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(BUILD_DIR)/subroutines/bse_fastkernel.o
 $(BUILD_DIR)/subroutines/bse_subs.o $(BUILD_DIR)/subroutines/bse_subs_temp.o \
@@ -94,6 +99,9 @@ LIB_FILE  := $(BUILD_DIR)/libwtb.a
 PCE_SOURCES    := $(UTILS_DIR)/slme/pce-code.f90 $(UTILS_DIR)/slme/pce-subs.f90
 HUCKEL_SOURCES := $(UTILS_DIR)/huckel2wtb/src/overlaps_jc.f90 $(UTILS_DIR)/huckel2wtb/src/diagonalize.f90 $(UTILS_DIR)/huckel2wtb/src/Huckel_TB.f90
 SQ_SOURCES    := $(UTILS_DIR)/slme/sq-curve.f90 $(UTILS_DIR)/slme/pce-subs.f90
+INTERP_SOURCES := $(UTILS_DIR)/bands_gw_interpolation/bands_interp.F90 $(UTILS_DIR)/bands_gw_interpolation/bands_interp_subs.F90
+GW_RNM_SOURCES := $(UTILS_DIR)/bands_gw_interpolation/gw_renorm.F90 $(UTILS_DIR)/bands_gw_interpolation/bands_interp_subs.F90
+
 
 all: $(MAIN_EXEC) pp
 	@echo "--- Build Complete ---"
@@ -172,25 +180,24 @@ $(BUILD_DIR)/subprograms/%.o: $(SRC_DIR)/subprograms/%.F90 makefile.inc
 	$(FOR) -c $< -o $@ $(FC_FLAGS) $(MOD_OUT_FLAG)
 
 UTILS_EXECS := $(BIN_DIR)/nc_nv_finder.x \
-               $(BIN_DIR)/param_gen.x \
-               $(BIN_DIR)/param_gen_vasp.x \
                $(BIN_DIR)/absorbance.x \
                $(BIN_DIR)/pce.x \
                $(BIN_DIR)/huckel2wtb.x \
                $(BIN_DIR)/sq_curve.x \
+               $(BIN_DIR)/bands_interp.x \
+               $(BIN_DIR)/gw_renorm.x \
+               $(BIN_DIR)/lowdin2wtb.x
                
 pp: $(UTILS_EXECS)
 	@echo "--- Copying Python Scripts ---"
 	@cp $(UTILS_DIR)/*.py $(BIN_DIR)
+	
+$(BIN_DIR)/lowdin2wtb.x: $(UTILS_DIR)/lowdin2wtb.F90 makefile.inc
+	$(FOR) $< -o $@ $(L_FLAGS) $(MOD_OUT_FLAG)	
 
 $(BIN_DIR)/nc_nv_finder.x: $(UTILS_DIR)/nc_nv_finder.F90 makefile.inc
 	$(FOR) $< -o $@ $(L_FLAGS) $(MOD_OUT_FLAG)
 
-$(BIN_DIR)/param_gen.x: $(UTILS_DIR)/param_gen.F90 makefile.inc
-	$(FOR) $< -o $@ $(L_FLAGS) $(MOD_OUT_FLAG)
-
-$(BIN_DIR)/param_gen_vasp.x: $(UTILS_DIR)/param_gen_vasp.F90 makefile.inc
-	$(FOR) $< -o $@ $(L_FLAGS) $(MOD_OUT_FLAG)
 
 $(BIN_DIR)/absorbance.x: $(UTILS_DIR)/absorbance.F90 makefile.inc
 	$(FOR) $< -o $@ $(L_FLAGS) $(MOD_OUT_FLAG)
@@ -203,6 +210,12 @@ $(BIN_DIR)/sq_curve.x: $(PCE_SOURCES) makefile.inc
 
 $(BIN_DIR)/huckel2wtb.x: $(HUCKEL_SOURCES) makefile.inc
 	$(FOR) $(HUCKEL_SOURCES) -o $@ $(L_FLAGS) $(MOD_OUT_FLAG)
+	
+$(BIN_DIR)/bands_interp.x: $(INTERP_SOURCES) makefile.inc
+	$(FOR) $(INTERP_SOURCES) -o $@ $(L_FLAGS) $(MOD_OUT_FLAG)
+	
+$(BIN_DIR)/gw_renorm.x: $(GW_RNM_SOURCES) makefile.inc
+	$(FOR) $(GW_RNM_SOURCES) -o $@ $(L_FLAGS) $(MOD_OUT_FLAG)	
 
 clean:
 	@echo "--- Cleaning build, bin, and .mod files ---"

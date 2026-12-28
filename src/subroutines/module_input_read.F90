@@ -503,6 +503,8 @@ module input_variables
 	real :: ezgw,wgw,lcgw,r0gw
 	real,dimension(3) :: edielgw
 	real :: ktolgw,smegw,ifactor
+	real :: rnmgw
+	character(len=6) :: gwalgo
 	
 	
 
@@ -720,7 +722,7 @@ subroutine input_read
 	omegamax = 150
 	smegw = 0.01
 
-	coultypegw = "V3D"
+	coultypegw = "V3DA"
 	
 	edielgw(1) = 1.0
 	edielgw(2) = 1.0
@@ -730,7 +732,9 @@ subroutine input_read
 	lcgw = 1.0
 	r0gw = 1.0
 	ktolgw = 0.001
-	ifactor = 1.0	
+	ifactor = 1.0
+	rnmgw = 0.04
+	gwalgo = "fast"
 
 	do 
 
@@ -1321,7 +1325,15 @@ subroutine input_read
 		
 	case ("IFACTOR=")
 
-		read(b,*) ifactor																
+		read(b,*) ifactor
+		
+	case ("RNM_GW=")
+
+		read(b,*) rnmgw
+		
+	case ("G0W0_ALGO=")
+
+		read(b,*) gwalgo																			
 
 	case default
 	 continue
@@ -1342,11 +1354,12 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 		     spdiel,spdielpol,sppolbz,berryk,berrybz,pponly,bsewf,excwf0,excwff,&
 		     tmcoef,ez,w,lc,r0,sysdim,dtfull,cpol,cshift,dft,&
 		     st,phavg,temp,ta,pce,ses,ctemp,tmax,eg,egd,egs,ebgs,renorm,emt,emfile,&
-		     dk,nocpf,fermishift,bsealgo,bsekpathmpi,bsekpathcheckpoint,bsekpathcheckpointfile,spintxt,meshgen,exc,mag,boltz,nmu,nsteps,mu0,&
+		     dk,nocpf,fermishift,bsealgo,bsekpathmpi,bsekpathcheckpoint,bsekpathcheckpointfile,spintxt,meshgen,exc,&
+		     mag,boltz,nmu,nsteps,mu0,&
 		     bsehamwrite,bsehamread,bsehamfile,&
 		     muf,btemp,klat,elft,hlft,smeboltz,ni,ns,edielgw,r0gw,lcgw,ezgw,wgw,coultypegw,&
-		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,ifactor)
-
+		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,ifactor,&
+		     rnmgw,gwalgo)
 #ifdef MPI
         use mpi
 #endif
@@ -1434,10 +1447,12 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	real :: omegamax
 	
 	character(len=5) :: coultypegw
+	character(len=6) :: gwalgo	
 	real :: ezgw,wgw,lcgw,r0gw
 	real,dimension(3) :: edielgw
 	real :: ktolgw,smegw	
 	real :: ifactor
+	real :: rnmgw	
 				
 
 	write(unitout,"(A10,I0)") "NTHREADS= ",nthreads
@@ -1485,10 +1500,10 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A10,L1)") "SPIN_TXT= ",spintxt
 	write(unitout,"(A7,L1)") "BOLTZ= ",boltz
 	write(unitout,"(A9,L1)") "GW_MESH= ",gwmesh
-	write(unitout,"(A13,L1)") "GW_MESH_USE= ",gwmeshuse
-	write(unitout,"(A8,L1)") "GW_BND= ",gwbnd
-	write(unitout,"(A12,L1)") "GW_BND_USE= ",gwbnduse
-	write(unitout,"(A16,L1)") "GW_BSE_BND_USE= ",gwbsebnd										
+	!write(unitout,"(A13,L1)") "GW_MESH_USE= ",gwmeshuse
+	!write(unitout,"(A8,L1)") "GW_BND= ",gwbnd
+	!write(unitout,"(A12,L1)") "GW_BND_USE= ",gwbnduse
+	!write(unitout,"(A16,L1)") "GW_BSE_BND_USE= ",gwbsebnd										
 	write(unitout,*)
 	write(unitout,*) "K-MESH"
 	write(unitout,*)
@@ -1597,13 +1612,15 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A7,F8.4)") "MAG_Z= ", mag(3)
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR GW CALCULATION"
+	write(unitout,"(A11,A12)") "G0W0_ALGO= ", gwalgo	
 	write(unitout,"(A8,I0)") "NOMEGA= ",nomega
 	write(unitout,"(A10,F8.4)") "OMEGAMAX= ",omegamax
 	write(unitout,"(A8,F8.4)") "KTOL_GW= ", ktolgw
+	write(unitout,"(A7,F8.4)") "RNM_GW= ", rnmgw	
 	write(unitout,"(A9,F8.4)") "SIGMA_GW= ", smegw	
 	write(unitout,"(A16,A5)") "COULOMB_POT_GW= ",coultypegw
 	write(unitout,"(A13,L1)") "SELF_X_ONLY= ",selfxonly
-	write(unitout,"(A9,F8.4)") "IFACTOR= ",ifactor					
+	!write(unitout,"(A9,F8.4)") "IFACTOR= ",ifactor					
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR GW COULOMB POTENTIALS"
 	write(unitout,*)

@@ -1,10 +1,11 @@
 
 !gfortran berry_curvature_kpath-tool.f90 -o berry_ct-tool.x -llapack95 -lopenblas -fopenmp
 
-subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishift,exc,mag)
+subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishift,exc,mag,bsecenterfile)
 
 	use omp_lib
 	use hamiltonian_input_variables
+	use berry_position
 
 	implicit none
 
@@ -60,6 +61,10 @@ subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishif
 	character(len=5) :: coultype
 	real,dimension(3) :: ediel,mag
 	character(len=1) :: dft
+	character(len=70) :: bsecenterfile
+	integer :: npos
+	real,allocatable :: tau(:,:),prv(:,:)
+	complex,allocatable :: pos(:,:,:,:)
 	
 	integer :: nocpf
 	real :: fermishift
@@ -92,6 +97,8 @@ subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishif
 	
 
 	end select
+
+	call berry_position_table(dft,bsecenterfile,w90basis,nvec,rvec,rlat,ovp,tau,npos,prv,pos)
 
 	!ediel(2) = edielh
 
@@ -204,8 +211,8 @@ subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishif
 		kz= kpts(j,4)
 
 
-		call berryct2(nocpk(j),kx,ky,kz,ffactor,w90basis,nvec,rlat,rvec,hopmatrices,&
-		  	ihopmatrices,efermi,eigvf(j,:),vector(j,:,:),nthreads,bxy,bxz,byz)
+		call berryct2(dft,systype,exc,mag,efermi+fermishift,nocpk(j),kx,ky,kz,ffactor,w90basis,nvec,rlat,rvec,&
+		  	hopmatrices,ihopmatrices,ovp,tau,npos,prv,pos,eigvf(j,:),vector(j,:,:),bxy,bxz,byz)
 
 		
 			 write(300,"(4F15.4)") kp,aimag(byz),aimag(bxz),aimag(bxy)
