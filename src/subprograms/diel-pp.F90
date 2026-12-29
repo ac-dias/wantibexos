@@ -7,7 +7,7 @@ subroutine spoptprop(numbse,outputfolder,tmax,ni,ns)
 
 	implicit none
 
-	integer :: i,j,erro,dimpp
+	integer :: i,erro,dimpp
 	
 	real :: tmax,ni,ns
 

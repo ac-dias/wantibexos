@@ -6,7 +6,7 @@ subroutine spin_z_matrix(w90basis,dft,systype,ovptp,spmz)
 
 	complex,dimension(w90basis,w90basis) :: spmz,ovptp
 
-	integer :: i,j
+	integer :: i
 	
 	character(len=1) :: dft
 	character(len=4) :: systype
@@ -100,7 +100,7 @@ subroutine spin_x_matrix(w90basis,dft,systype,ovptp,spmx)
 
 	complex,dimension(w90basis,w90basis) :: spmx,ovptp
 
-	integer :: i,j
+	integer :: i
 	
 	character(len=1) :: dft
 	character(len=4) :: systype
@@ -175,7 +175,7 @@ subroutine spin_y_matrix(w90basis,dft,systype,ovptp,spmy)
 
 	complex,dimension(w90basis,w90basis) :: spmy,ovptp
 
-	integer :: i,j
+	integer :: i
 	
 	character(len=1) :: dft
 	character(len=4) :: systype
@@ -257,7 +257,6 @@ subroutine spinvl(w90basis,vec,dft,systype,ovptp,spx,spy,spz)
 
 	complex :: spz,spx,spy
 
-	integer :: i,j
 	
 	character(len=1) :: dft
 	character(len=4) :: systype	

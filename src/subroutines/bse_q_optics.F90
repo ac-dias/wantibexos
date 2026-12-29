@@ -16,7 +16,6 @@ module bse_q_optics
 	public :: rmn_centers
 	public :: rmn_center_setup
 	public :: rmn_check_centres
-	public :: rmn_r0_block
 	public :: center_phase_build
 	public :: center_phase_direct_vertices
 	public :: center_phase_gradient_correction
@@ -524,56 +523,6 @@ subroutine rmn_dfts_dipoles(data,w90basis,nvec,rvec,rlat,ovp,tau,dmat,ok,message
 	end do
 	ok=.true.
 end subroutine rmn_dfts_dipoles
-
-
-subroutine rmn_r0_block(data,r0,ok,message)
-
-	! Extract the full R=0 block of the r-matrix as a (3,num_wann,num_wann)
-	! complex array.  The diagonal elements equal the Wannier centres; off-diagonal
-	! elements are the position matrix elements between distinct Wannier functions.
-	! Used by center_phase_gradient_correction to compute the first-order kernel.
-
-	type(rmn_data),intent(in) :: data
-	complex,dimension(:,:,:),intent(out) :: r0
-	logical,intent(out) :: ok
-	character(len=*),intent(out) :: message
-
-	integer :: ir,irzero
-
-	ok=.false.
-	message=''
-	r0=cmplx(0.0,0.0)
-
-	if (.not. allocated(data%rvec) .or. .not. allocated(data%rmn) .or. &
-		data%num_wann <= 0 .or. data%nrpts <= 0) then
-		message='Wannier90 r-matrix table has not been initialized'
-		return
-	end if
-	if (size(r0,1) /= 3 .or. size(r0,2) /= data%num_wann .or. &
-		size(r0,3) /= data%num_wann) then
-		message='Incompatible output dimensions for R=0 r-matrix block'
-		return
-	end if
-
-	irzero=0
-	do ir=1,data%nrpts
-		if (all(data%rvec(:,ir) == 0)) then
-			if (irzero /= 0) then
-				message='Wannier90 r-matrix table contains duplicate R=0 blocks'
-				return
-			end if
-			irzero=ir
-		end if
-	end do
-	if (irzero == 0) then
-		message='Wannier90 r-matrix table has no R=0 block'
-		return
-	end if
-
-	r0=data%rmn(:,:,:,irzero)
-	ok=.true.
-
-end subroutine rmn_r0_block
 
 
 subroutine center_phase_gradient_correction(c1,c2,v1,v2, &

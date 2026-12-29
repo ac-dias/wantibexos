@@ -4,7 +4,7 @@ function wk(sysdim,ngrid,rlat)
 	character(len=5) :: sysdim
 	integer,dimension(3) :: ngrid
 	real,parameter:: pi=acos(-1.)
-	real,dimension(3,3) :: rlat,blat
+	real,dimension(3,3) :: rlat
 	real :: nk,wk
 	real :: vbz
 	real :: aux
@@ -58,11 +58,10 @@ function vcoulgw(kpt1,kpt2,rlat,ngrid,tolr)
 	integer,dimension(3) :: ngrid
 	real,dimension(3) :: kpt1,kpt2
 	real,dimension(3,3) :: rlat
-	real,dimension(3) :: ediel
 
 	real :: modk,ed,tolr,vbz,vc
 	real :: vcoulgw
-	real :: vbz2,qc,nq
+	real :: qc,nq
 
 	call modvec(kpt1,kpt2,modk)
 	call vcell3D(rlat,vc)
@@ -101,7 +100,7 @@ function v3dielgw(kpt1,kpt2,ediel,rlat,ngrid,tolr)
 	real :: tolr
 	real,dimension(3) :: ediel
 
-	real :: modk,ed,vbz,vc
+	real :: modk,ed,vbz
 	real :: v3dielgw
 
 	call modvec(kpt1,kpt2,modk)

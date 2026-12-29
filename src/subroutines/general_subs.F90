@@ -50,74 +50,6 @@ end subroutine gapfinder
 
 
 
-subroutine quantumnumbers(w90basis,ngkpt,nc,nv,nocpk,nocpq,stt)
-
-	integer :: ngkpt,nc,nv,w90basis
-	integer,dimension(ngkpt) :: nocpk,nocpq
-	integer,dimension(ngkpt*nc*nv,4) :: stt
-
-	integer :: i,c,v
-
-	integer :: counter, ncaux,nvaux
-
-
-	counter=1
-
-	do i=1,ngkpt
-
-	ncaux=(nocpq(i)+1)+nc-1
-
-	nvaux=nocpk(i)-nv+1
-
-
-				if (nv .gt. nocpk(i)) then
-
-					write(*,*) "Number of valence states higher then ocuppied states"
-					STOP
-
-				else if (nc .gt. (w90basis-nocpq(i))) then
-
-					write(*,*) "Number of conduction states higher then unocuppied states"
-					STOP
-
-				else 
-
-					continue
-					
-				end if
-
-
-		do c=(nocpq(i)+1),ncaux
-
-
-			do v=nvaux,nocpk(i)
-
-
-
-				stt(counter,1) = counter !numero do estado
-
-				stt(counter,2) = v   !numero da banda da valencia
-
-				stt(counter,3) = c   !numero da banda da condução
-
-				stt(counter,4) = i   !numero do ponto k no grid
-
-				counter=counter+1
- 			
-
-			end do
-
-
-
-		end do
-
-
-
-	end do
-
-
-end subroutine quantumnumbers
-
 subroutine sandwich(w90basis,lvec,hm,rvec,res)
 
 	implicit none
@@ -138,29 +70,6 @@ subroutine sandwich(w90basis,lvec,hm,rvec,res)
 end subroutine sandwich
 
 
-subroutine sandwich_average(w90basis,lvec,hma,hmb,rvec,res)
-
-	implicit none
-
-	integer :: w90basis,i,j
-	complex,dimension(w90basis) :: lvec,rvec
-	complex,dimension(w90basis,w90basis) :: hma,hmb
-	complex :: res,aux
-
-	! Evaluate conjg(lvec)^T [(hma + hmb) / 2] rvec directly.  Passing
-	! 0.5*(hma+hmb) to sandwich creates a full w90basis-by-w90basis
-	! compiler temporary for every BSE Hamiltonian element.
-	res = 0.0
-	do i=1,w90basis
-		aux = 0.0
-		do j=1,w90basis
-			aux = aux + 0.5*(hma(i,j)+hmb(i,j))*rvec(j)
-		end do
-		res = res + conjg(lvec(i))*aux
-	end do
-
-end subroutine sandwich_average
-
 subroutine sandwich_phase(w90basis,lvec,hma,hmb,rvec,q,tau,res)
 
 	implicit none
@@ -173,7 +82,7 @@ subroutine sandwich_phase(w90basis,lvec,hma,hmb,rvec,q,tau,res)
 	complex :: res,aux
 	complex,dimension(w90basis) :: ph
 
-	! sandwich_average in the atomic gauge, for the non-orthogonal DFT=S
+	! sandwich_average (old/no_actual_use_subs.F90) in the atomic gauge, for the non-orthogonal DFT=S
 	! basis: with coefficients c^A_i(k) = c_i(k) exp(-i k.tau_i) and q the
 	! momentum transfer (k of lvec minus k of rvec),
 	!   res = (1/2) sum_ij conjg(lvec_i) [hma_ij exp(i q.tau_j)
@@ -221,7 +130,7 @@ subroutine prodintsq(vetora,vetorb,n,resultado)
 
 	integer:: n,i
 	complex :: resultado1, auxi
-	complex, dimension(n) :: vetora,vetorb,vetorc
+	complex, dimension(n) :: vetora,vetorb
 	complex :: resultado
 
 	
@@ -244,7 +153,7 @@ subroutine vecconjg(vetor,n,vetout)
 
 	implicit none
 
-	integer :: i,j,n
+	integer :: i,n
 	complex, dimension(n) :: vetor,vetout
 
 
@@ -327,7 +236,6 @@ subroutine vcell2D(rlat,vc)
 	real :: vc
 
 	real,dimension(3) :: vx
-	real :: aux
 
 		vx(1)=rlat(1,2)*rlat(2,3)-rlat(1,3)*rlat(2,2)
 		vx(2)=rlat(1,3)*rlat(2,1)-rlat(1,1)*rlat(2,3)
@@ -342,7 +250,6 @@ subroutine vcell3D(rlat,vc)
 	real :: vc
 
 	real,dimension(3) :: vx
-	real :: aux
 
 		vx(1)=rlat(1,2)*rlat(2,3)-rlat(1,3)*rlat(2,2)
 		vx(2)=rlat(1,3)*rlat(2,1)-rlat(1,1)*rlat(2,3)
@@ -360,7 +267,6 @@ subroutine vcell(systype,rlat,vc)
 	real :: vc
 
 	real,dimension(3) :: vx
-	real :: aux
 
 	if (systype .eq. "2D") then
 
@@ -396,30 +302,6 @@ subroutine alat2D(rlat,a0)
 
 end subroutine alat2D
 
-subroutine alat(systype,rlat,a0)
-
-	character(len=2) :: systype
-	real,dimension(3,3) :: rlat
-	real :: a0
-
-	real,dimension(3) :: vsize
-
-	vsize(1)=sqrt(rlat(1,1)**2+rlat(1,2)**2+rlat(1,3)**2)
-	vsize(2)=sqrt(rlat(2,1)**2+rlat(2,2)**2+rlat(2,3)**2)
-	vsize(3)=sqrt(rlat(3,1)**2+rlat(3,2)**2+rlat(3,3)**2)
-
-
-	if (systype .eq. "2D") then
-
-		a0 = 0.5*(vsize(1)+vsize(2))
-	else
-		a0 = (1.0/3.0)*(vsize(1)+vsize(2)+vsize(3))
-
-	end if
-	
-
-end subroutine alat
-
 subroutine vecsize(vec,vsize)
 
 	real,dimension(3) :: vec
@@ -443,52 +325,6 @@ subroutine modvec(k,kp,modk) !subrotina que calcula o módulo da diferença de d
 
 
 end subroutine modvec
-
-subroutine modvecq(q,modq) !subrotina que calcula o módulo do vetor q
-
-	implicit none
-
-	real, dimension(4) :: q
-	real:: modq
-
-
-	modq=sqrt((q(2))**2 + (q(3))**2 + (q(4))**2)
-
-
-end subroutine modvecq
-
-subroutine nelec4(nedos,efermi,en,tdos,neletrons) !simpson 3/8 - integral dos
-
-	implicit none
-
-	integer :: nedos,ifermi,i
-	real,dimension(nedos) :: en,tdos
-
-	real :: neletrons,hv
-	real :: dx
-
-	real :: flag1,efermi
-
-
-	dx=abs(en(2)-en(1))
-
-	neletrons=0
-	
-	do i=1,nedos/3
-	
-	flag1= (tdos(3*i-2)*hv(en(3*i-2),efermi))+3.0*(tdos(3*i-1)*hv(en(3*i-1),efermi))&
-              +3.0*(tdos(3*i)*hv(en(3*i),efermi))+(tdos(3*i+1)*hv(en(3*i+1),efermi))
-		
-		neletrons=neletrons+flag1
-	
-		!write(*,*) "progresso:",i,"/",npassos
-
-	end do
-	
-		neletrons=3.0*(dx/8.)*neletrons
-
-
-end subroutine nelec4
 
 subroutine gauss(nedos,en,edft,sme,gaussout) !smearing gaussiano
 
@@ -625,35 +461,6 @@ contains
 	end subroutine swap
 
 end subroutine Sortrows
-
-!subrotina pra interpolação
-subroutine interp1D(ndim,b,a,vec,x,res)
-
-	implicit none
-
-	integer :: a,b
-	integer :: ndim,i,iaux
-	real,dimension(ndim,b) :: vec
-	real :: x,res
-
-	do i=1,ndim
-
-		if (x .le. vec(i,1)) then
-
-			iaux=i
-
-			go to 105
-		else
-			continue
-		end if
-
-	end do
-
-105 continue
-        
-	res= vec(iaux-1,a) + (x-vec(iaux-1,1))*((vec(iaux,a)-vec(iaux-1,a))/(vec(iaux,1)-vec(iaux-1,1)))
-
-end subroutine interp1D
 
 function gaussian(deltaen,sme)
 

@@ -22,7 +22,6 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 	complex,dimension(w90basis,w90basis) :: sk,skq,skp,skpq		
 
 
-	real :: a,vcell1
 
 	integer, dimension(4) :: est1,est2
 	real :: ec1,ec2,ev1,ev2
@@ -37,7 +36,6 @@ function matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1
 	complex, dimension(w90basis) :: vbc,vbv
 
 	real :: tolr
-	integer :: ktol
 	
 	complex:: matrizelbsekq
 

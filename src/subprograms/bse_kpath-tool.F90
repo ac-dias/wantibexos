@@ -29,7 +29,6 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	real,allocatable,dimension(:,:) :: exk !(dimbse,nqpts*npath)
 
 
-	integer :: ncaux,nvaux
 
 	integer,allocatable,dimension(:,:) :: stt,stt_bse !(ngrid*ngrid*nc*nv,4)
 	real,allocatable,dimension(:,:) :: kpt,qpt !pontos k do grid (ngrid*ngrid,2)
@@ -65,11 +64,11 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	real,allocatable,dimension(:,:) :: qauxv !(nqpts*npath,4) 
 
-	integer:: c,v,i,j,f,l,h,erro,i2,k,ib,jb,ii,jj
+	integer:: v,i,j,f,l,h,erro,i2,k,ib,jb,ii,jj
 
 	complex:: matrizelbsekq
 
-	real :: a,r0,ed
+	real :: a,r0
 
 	integer :: ngkpt,nqpath,checkpoints_loaded,checkpoints_restored
 	integer(kind=8) :: xhash(2)
@@ -111,25 +110,13 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 
 	!definicoes diagonalizacao 
-	INTEGER   ::       ifail
-	integer,allocatable,dimension(:) :: ifailx
 	real,parameter :: ABSTOL=1.0e-6
-	INTEGER          INFO
-	real,allocatable,dimension(:) :: W,RWORK
+	real,allocatable,dimension(:) :: W
 	COMPLEX,allocatable,dimension(:,:) :: hbse
 
-        INTEGER ::          LWMAX
-   	INTEGER ::         LWORK
-	INTEGER ::         LIWORK, LRWORK
-	INTEGER,allocatable,dimension(:) :: IWORK
-        complex,allocatable,dimension (:) :: WORK
         
         !zheevr definitions
-        real :: VL,VU
-        integer :: IL,IU,M
-        complex,allocatable,dimension(:,:) :: Z
-        integer :: LDZ
-        integer,allocatable,dimension(:) :: ISUPPZ
+        integer :: M
 
 	!modificacoes versao 2.1
 
@@ -138,7 +125,7 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	integer :: nc,nv
 	!integer :: ncrpa,nvrpa
 	!integer :: ncbz,nvbz
-	real :: edos0,edosf,numdos
+	real :: numdos
 	real :: ebse0,ebsef,numbse
 	real :: sme,exc,rk
 	real,dimension(3) :: mshift

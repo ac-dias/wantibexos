@@ -90,25 +90,6 @@ subroutine overlap(nbasis,nvec,rvec,s0,kx,ky,kz,stb) !escreve a matriz S(K)
 
 end subroutine overlap
 
-subroutine fermilvl(w90basis,efermi,fermimt)
-
-	implicit none
-
-	integer :: w90basis,i
-	real :: efermi
-	complex,dimension(w90basis,w90basis) :: fermimt
-
-	fermimt = cmplx(0.0,0.0)
-
-	do i=1,w90basis
-
-		fermimt(i,i) = cmplx(-efermi,0.0)
-
-	end do
-
-
-end subroutine fermilvl
-
 subroutine spin_exchange(w90basis,dft,systype,exc,mag,ovptb,hexc)
 
 	implicit none

@@ -41,7 +41,7 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	complex,allocatable,dimension(:,:) :: vaux !variavel auxiliar para os autovetores
 
 
-	integer:: counter,c,v,i,j,f,l,h,k,kl,erro
+	integer:: counter,c,v,i,j,l,h,erro
 
 	integer :: ncaux,nvaux,nocpf
 	real :: fermishift
@@ -49,12 +49,10 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	complex :: hxsp,hysp,hzsp
  
 
-	real :: auxx,auxy,auxz,auxsp,auxsm
 
 
 	complex,parameter :: imag=cmplx(0.0,1.0)
 
-	integer :: nk
 
 	real,allocatable,dimension(:,:) :: output
 
@@ -71,23 +69,14 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	integer :: nc,nv
 	!integer :: ncrpa,nvrpa
 	!integer :: ncbz,nvbz
-	real :: edos0,edosf,numdos
-	real :: ebse0,ebsef,numbse
-	real :: sme,exc,rk
+	real :: sme,exc
 	real,dimension(3) :: mshift
-	real :: ktol
 	character(len=70) :: params   !parametros TB
-	character(len=70) :: orbw     !peso orbitais lcount
-	character(len=70) :: kpaths    !kpath
-	character(len=70) :: kpathsbse    !kpath
 	!character(len=70) :: diein    !ambiente dieletrico
 	character(len=70) :: outputfolder    !pasta saida
-	character(len=70) :: calcparms
-	character(len=70) :: meshtype
 	character(len=70) :: meshgen	
-	character(len=5) :: coultype
 	character(len=1) :: dft
-	real,dimension(3) :: ediel,mag
+	real,dimension(3) :: mag
 
 
 	!fim modificacoes versao 2.1

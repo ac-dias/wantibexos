@@ -2,7 +2,7 @@ subroutine emissionopt(nthreads,mode,outputfolder,noptics,ngrid,nc,nv,exctemp,et
 
 	use input_variables, only: bse_nstates
 	implicit none
-	integer :: erro,i,j,nthreads
+	integer :: erro,i,nthreads
 	character(len=3) :: mode
 	character(len=70) :: outputfolder
 	character(len=5) :: cflag

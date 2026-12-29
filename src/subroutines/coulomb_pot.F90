@@ -62,7 +62,6 @@ function vcoul(kpt1,kpt2,rlat,ngrid,tolr)
 	integer,dimension(3) :: ngrid
 	real,dimension(3) :: kpt1,kpt2
 	real,dimension(3,3) :: rlat
-	real,dimension(3) :: ediel
 
 	real :: modk,ed,tolr,vbz,vc
 	real :: vcoul
@@ -356,7 +355,6 @@ function v2d(kpt1,kpt2,rlat,ngrid,tolr)
 	integer,dimension(3) :: ngrid
 	real,dimension(3) :: kpt1,kpt2
 	real,dimension(3,3) :: rlat
-	real,dimension(3) :: ediel
 
 	real :: modk,ed,tolr,vbz,vc
 	real :: v2d
@@ -1424,7 +1422,6 @@ function v2dt2(kpt1,kpt2,ngrid,rlat,lc,tolr)
 	integer,dimension(3) :: ngrid
 
 	real :: vc,modk,vbz,qxy,lc
-	real,dimension(3) :: vsize
 	real :: v2dt2,factor
 	real :: tolr
 
@@ -1462,7 +1459,7 @@ function v2drk(kpt1,kpt2,ngrid,rlat,ediel,lc,ez,w,r0,tolr)
 	real,parameter :: cic= -(0.0904756)*10**(3) !constante da interação coulombiana (-e^2/2 e0)
 	real,parameter:: pi=acos(-1.)
 
-	real,dimension(3) :: kpt1,kpt2,vkpt
+	real,dimension(3) :: kpt1,kpt2
 	real,dimension(3,3) :: rlat
 	integer,dimension(3) :: ngrid
 	real :: v2drk,modk
@@ -1530,12 +1527,12 @@ function v2dohono(kpt1,kpt2,ngrid,rlat,ediel,w,ez,tolr)
 	real,parameter :: cic= -(0.0904756)*10**(3) !constante da interação coulombiana (-e^2/2 e0)
 	real,parameter:: pi=acos(-1.)
 
-	real,dimension(3) :: kpt1,kpt2,vkpt
+	real,dimension(3) :: kpt1,kpt2
 	real,dimension(3,3) :: rlat
 	integer,dimension(3) :: ngrid
 	real :: v2dohono,modk
 	real,dimension(3) :: ediel
-	real :: vc,lc,vbz,w,ez,tolr
+	real :: vc,vbz,w,ez,tolr
 	
 	
 	call vcell2D(rlat,vc)
@@ -1564,7 +1561,7 @@ function v1d(kpt1,kpt2,ngrid,rlat,lc,tolr)
 	
 	real,parameter :: cic= -(0.0904756)*10**(3) !constante da interação coulombiana (-e^2/2 e0)
 	real,parameter:: pi=acos(-1.)
-	real :: aux1,aux2,res
+	real :: aux1
 	real,dimension(3) :: kpt1,kpt2
 	real,dimension(3,3) :: rlat
 	integer,dimension(3) :: ngrid
@@ -1624,7 +1621,7 @@ function v1diel(kpt1,kpt2,ngrid,rlat,lc,ediel,tolr)
 	
 	real,parameter :: cic= -(0.0904756)*10**(3) !constante da interação coulombiana (-e^2/2 e0)
 	real,parameter:: pi=acos(-1.)
-	real :: aux1,aux2,res
+	real :: aux1
 	real,dimension(3) :: kpt1,kpt2
 	real,dimension(3,3) :: rlat
 	integer,dimension(3) :: ngrid

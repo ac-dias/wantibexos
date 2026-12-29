@@ -19,7 +19,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	logical :: root
 
 	real,allocatable,dimension(:) :: gwcor !G0W0 correction per band
-	integer :: i,j,k,erro,j2
+	integer :: i,j,k,erro
 	real,parameter :: pi=acos(-1.)
 
 	!complex,allocatable,dimension(:,:) :: htb
@@ -57,25 +57,16 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	!modificacoes versao 2.1
 
 	integer :: nthreads
-	integer,dimension(3) :: ngrid
-	integer :: nc,nv
 	!integer :: ncrpa,nvrpa
 	!integer :: ncbz,nvbz
-	real :: edos0,edosf,numdos
-	real :: ebse0,ebsef,numbse
-	real :: sme,exc,rk
+	real :: exc
 	real,dimension(3) :: mshift
-	real :: ktol
 	character(len=70) :: params   !parametros TB
 	character(len=70) :: orbw     !peso orbitais lcount
 	character(len=70) :: kpaths    !kpath
-	character(len=70) :: kpathsbse    !kpath
 	!character(len=70) :: diein    !ambiente dieletrico
 	character(len=70) :: outputfolder    !pasta saida
-	character(len=70) :: calcparms
-	character(len=70) :: meshtype
-	character(len=5) :: coultype
-	real,dimension(3) :: ediel,mag
+	real,dimension(3) :: mag
 	character(len=1) :: dft	
 	
 	integer,allocatable,dimension(:) :: nocpj

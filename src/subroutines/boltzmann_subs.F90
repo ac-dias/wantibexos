@@ -29,7 +29,6 @@ function dfermidist(mu,temp,energy) !minus 1 multiplied for the Energy derivativ
 	real :: mu
 	real :: energy
 	real :: temp
-	real :: fdis
 	
 	real :: aux0,aux1,aux2
 	
@@ -75,7 +74,6 @@ function df1(mu,temp,energy)
 	real :: mu
 	real :: energy
 	real :: temp
-	real :: fdis
 	
 	real :: aux0,aux1,aux2
 	
@@ -93,9 +91,9 @@ subroutine eleccond(nsteps,energies,tdfij,mu,temp,sij) !calculate the electrical
 	implicit none
 	real,parameter :: keV = 8.617330350E-5  !Boltzmann's constant eV/K
 	real,parameter :: echarge = 1.602176620898E-19 !electron charge in coulomb	
-	integer :: i,j,nsteps
+	integer :: i,nsteps
 	real,dimension(nsteps) :: energies
-	real :: dfermidist,mu,temp,df1
+	real :: dfermidist,mu,temp
 	real,dimension(nsteps,3) :: tdfij
 	real,dimension(3) :: sij,aux0,aux1,aux2
 	
@@ -185,7 +183,7 @@ subroutine seebeck(nsteps,energies,tdfij,mu,temp,sij,seij) !calculate seebeck co
 	implicit none
 	real,parameter :: keV = 8.617330350E-5  !Boltzmann's constant eV/K
 	real,parameter :: echarge = 1.602176620898E-19 !electron charge in coulomb
-	integer :: i,j,nsteps
+	integer :: i,nsteps
 	real,dimension(nsteps) :: energies
 	real :: dfermidist,mu,temp
 	real,dimension(nsteps,3) :: tdfij
@@ -256,7 +254,7 @@ subroutine sigmas(nsteps,energies,tdfij,mu,temp,sigsij) !calculate sigma*seebecj
 	implicit none
 	real,parameter :: keV = 8.617330350E-5  !Boltzmann's constant eV/K
 	real,parameter :: echarge = 1.602176620898E-19 !electron charge in coulomb
-	integer :: i,j,nsteps
+	integer :: i,nsteps
 	real,dimension(nsteps) :: energies
 	real :: dfermidist,mu,temp
 	real,dimension(nsteps,3) :: tdfij
@@ -332,7 +330,6 @@ subroutine tdf(systype,rlat,w90basis,nk,eigenvalues,sme,energy,elft,hlft,vx,vy,v
 	real :: sme,energy
 	real,dimension(nk,w90basis) :: eigenvalues
 	real,dimension(3,3) :: rlat
-	real :: ehlft
 	real,dimension(3) :: elft,hlft
 	real,dimension(w90basis,nk) :: vx,vy,vz
 	real,dimension(3) :: tij

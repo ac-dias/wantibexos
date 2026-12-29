@@ -293,7 +293,7 @@ contains
 		real(kind=8),allocatable :: spos(:,:),sfrac(:,:),strace(:)
 		integer,allocatable :: sn(:),snl(:,:),stype(:),first(:),perm(:),offs(:,:),tcount(:)
 		character(len=8),allocatable :: sspec(:)
-		integer :: nrot,i,j,s,s2,t,m,k,ntype,nref,iref,nt,ir,ie
+		integer :: nrot,i,j,s,s2,t,m,ntype,iref,ir
 		logical :: same,ok,found,used(norb)
 		integer,allocatable :: permsave(:,:),offsave(:,:,:)
 		integer :: ntr_this,nm(3),tshift(3),order(sym_maxop)
@@ -711,15 +711,13 @@ contains
 		type(sym_group),intent(out) :: g
 
 		real(kind=8),allocatable :: onsite(:)
-		integer :: i,j,iv0,nsite,nfound,k,ncls(10),nmesh,nuse,s,t
+		integer :: i,j,iv0,nsite,nfound,k,ncls(10),nmesh,s,t
 		integer,allocatable :: site_of(:),perm_all(:,:),off_all(:,:,:),site_kind(:),site_norb(:)
 		real(kind=8),allocatable :: site_pos(:,:)
 		integer :: nlatrot
-		real(kind=8) :: f(3,3),fm(3,3),rmin,vol
+		real(kind=8) :: f(3,3),fm(3,3),vol
 		logical :: hran,trmesh,anybad
 		type(sym_group) :: gm,gu
-		character(len=24) :: lab
-		character(len=8) :: sp
 		real(kind=8),parameter :: htol = 5.0d-3
 
 		allocate(onsite(norb))

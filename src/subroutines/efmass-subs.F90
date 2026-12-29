@@ -3,7 +3,7 @@ subroutine second_order_mass_tensor(kx,ky,kz,ffactor,w90basis,nvec,rlat,rvec,hop
 
 	implicit none
 
-	integer :: i,j,k
+	integer :: i
 
 	integer :: w90basis,nvec
 
@@ -248,7 +248,7 @@ subroutine num_effective_mass_calculator(dft,systype,nthreads,scs,exc,kx,ky,kz,f
                                      
  	implicit none
 
-	integer :: i,j,k,nthreads,nocp
+	integer :: i,nthreads,nocp
 
 	integer :: w90basis,nvec
 
@@ -264,7 +264,6 @@ subroutine num_effective_mass_calculator(dft,systype,nthreads,scs,exc,kx,ky,kz,f
 	
 	real,dimension(3) :: mag
 	
-	complex,dimension(w90basis,w90basis) :: hxx,hxy,hxz,hyy,hyz,hzz
 	
 	real,dimension(nvec,w90basis,w90basis) :: hopmatrices,ihopmatrices,ovp
 	
@@ -280,7 +279,6 @@ subroutine num_effective_mass_calculator(dft,systype,nthreads,scs,exc,kx,ky,kz,f
 	
 	complex,dimension(w90basis,w90basis) :: autovetores                                  
                                      
-        real :: energy
         
         real :: h !kpoint step
         

@@ -52,7 +52,6 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
 	real,allocatable,dimension(:,:,:)  :: szero
 	real,dimension(:),allocatable :: egen
 	real,allocatable,dimension(:,:) :: tdfres
-	real,allocatable,dimension(:,:) :: dfermi
 	
 	real,allocatable,dimension(:,:) :: kij,seij,sij,ztij,pfij,sigsij
 	real,allocatable,dimension(:,:) :: sijaux,kijaux
@@ -61,7 +60,6 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
 	integer :: ndim_zt !periodic directions: ZT is 0/0 along the others
 	character(len=2),parameter :: axis(3) = (/"xx","yy","zz"/)
 
-	real :: dfermidist,df1
 	
 	real,parameter :: keV = 8.617330350E-5  !Boltzmann's constant eV/K
 	real,parameter :: a2m = 1.0E-10 !convert angstrom to meter

@@ -41,7 +41,7 @@ subroutine spoptics(nthreads,dft,outputfolder,ngrid,nc,nv, &
 
 	!real,allocatable,dimension(:) :: esp
 
-	integer:: counter,c,v,i,j,f,l,h,k,kl,erro,iko
+	integer:: i,j,l,h,k,erro,iko
 
 	! The k points are shared between the MPI ranks (all of them in a serial run): block kfirst..klast of this rank, its
 	! transitions ifirst..ilast, and the wall times of the stage on this rank and on the slowest one (1, 2 eigensystems:
@@ -51,9 +51,7 @@ subroutine spoptics(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	integer,parameter :: ipa_mpi_block_elements=16777216
 	double precision :: ipa_t(4),ipa_tmax(4),ipa_tw
 
-	integer :: ncaux,nvaux
 
-	complex:: matrizelbse
 	
 	complex :: hxsp,hysp,hzsp,hrsp,hrsm
 
@@ -84,21 +82,12 @@ subroutine spoptics(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	integer :: nc,nv
 	!integer :: ncrpa,nvrpa
 	!integer :: ncbz,nvbz
-	real :: edos0,edosf,numdos
-	real :: ebse0,ebsef,numbse
-	real :: sme,exc,rk
+	real :: sme,exc
 	real,dimension(3) :: mshift
-	real :: ktol
 	character(len=70) :: params   !parametros TB
-	character(len=70) :: orbw     !peso orbitais lcount
-	character(len=70) :: kpaths    !kpath
-	character(len=70) :: kpathsbse    !kpath
 	!character(len=70) :: diein    !ambiente dieletrico
 	character(len=70) :: outputfolder    !pasta saida
-	character(len=70) :: calcparms
-	character(len=70) :: meshtype
-	character(len=5) :: coultype
-	real,dimension(3) :: ediel,mag
+	real,dimension(3) :: mag
 	character(len=1) :: dft
 	logical :: tmcoef
 

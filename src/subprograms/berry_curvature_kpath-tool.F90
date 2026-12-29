@@ -16,11 +16,10 @@ subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishif
 	integer :: kfirst,klast
 	logical :: root
 
-	integer :: i,j,k,erro,j2,m
+	integer :: i,j,k,erro,m
 	real,parameter :: pi=acos(-1.)
 
 
-	complex,allocatable,dimension(:,:) :: htb
 	real,allocatable,dimension(:) :: eigv
 
 	complex,allocatable,dimension(:,:) :: autovetores
@@ -42,32 +41,21 @@ subroutine berrycurv(nthreads,dft,outputfolder,params,kpaths,sme,nocpf,fermishif
 
 	!variaveis kpoints
 
-	integer :: nks,nocp1
+	integer :: nks
 	integer :: nkpts
 	real,allocatable,dimension(:,:) :: ks
 
 	!modificacoes versao 2.1
 
 	integer :: nthreads
-	integer,dimension(3) :: ngrid
-	integer :: nc,nv
 	!integer :: ncrpa,nvrpa
 	!integer :: ncbz,nvbz
-	real :: edos0,edosf,numdos
-	real :: ebse0,ebsef,numbse
-	real :: sme,exc,rk
-	real,dimension(3) :: mshift
-	real :: ktol
+	real :: sme,exc
 	character(len=70) :: params   !parametros TB
-	character(len=70) :: orbw     !peso orbitais lcount
 	character(len=70) :: kpaths    !kpath
-	character(len=70) :: kpathsbse    !kpath
 	!character(len=70) :: diein    !ambiente dieletrico
 	character(len=70) :: outputfolder    !pasta saida
-	character(len=70) :: calcparms
-	character(len=70) :: meshtype
-	character(len=5) :: coultype
-	real,dimension(3) :: ediel,mag
+	real,dimension(3) :: mag
 	character(len=1) :: dft
 	character(len=70) :: bsecenterfile
 	integer :: npos

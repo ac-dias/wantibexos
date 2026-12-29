@@ -1,36 +1,3 @@
-subroutine lcount(w90basis,autovetor,dcont,pcont)
-
-	implicit none
-
-	integer :: i
-
-	integer :: w90basis,wbasisaux
-	complex,dimension(w90basis) :: autovetor
-
-	real :: dcont,pcont
-
-	dcont = 0.0
-	pcont = 0.0
-
-	wbasisaux=w90basis/2
-
-	do i=1,5
-
-		dcont=dcont+REAL(autovetor(i)*conjg(autovetor(i)))
-		dcont=dcont+REAL(autovetor(wbasisaux+i)*conjg(autovetor(wbasisaux+i)))
-
-	end do
-
-	do i=1,6
-
-		pcont=pcont+REAL(autovetor(5+i)*conjg(autovetor(5+i)))
-		pcont=pcont+REAL(autovetor(wbasisaux+5+i)*conjg(autovetor(wbasisaux+5+i)))
-
-	end do
-
-
-
-end subroutine lcount
 
 
 
@@ -38,7 +5,7 @@ subroutine spincont(w90basis,autovetor,cup,cdown,dft,systype,ovptb)
 
 	implicit none
 
-	integer :: i,j
+	integer :: i
 
 	integer :: w90basis,wbasisaux
 	
@@ -169,15 +136,13 @@ subroutine endos(rlat,dimse,n1,n2,n3,en,etb,fosc,sme,ints)
 
 	implicit none
 
-	character(len=2) :: systype
 
 	real :: en
 	integer :: dimse !dimensão do sistema => nkpts*nbands
 	real :: sme
 	real ::  ints
-	integer :: n1,n2,n3,i,j
+	integer :: n1,n2,n3,i
 
-	real :: vc
 
 	complex :: intsaux
 

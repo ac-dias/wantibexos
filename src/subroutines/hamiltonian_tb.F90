@@ -7,7 +7,7 @@ subroutine eigsys(nthread,dft,systype,scs,exc,nocp,ffactor,kx,ky,kz,w90basis,nve
 
 	implicit none
 
-	integer :: i,j,k,nthread
+	integer :: i,j,nthread
 
 	integer :: w90basis,nvec
 
@@ -52,9 +52,7 @@ subroutine eigsys(nthread,dft,systype,scs,exc,nocp,ffactor,kx,ky,kz,w90basis,nve
 	character(len=4) :: systype
 
 	!definicoes diagonalizacao
-	INTEGER   ::       ifail
 	real,parameter :: ABSTOL=1.0e-6
-	INTEGER ::         LIWORK, LRWORK
         INTEGER  ::        INFO, LWORK,LWMAX
         real,allocatable,dimension(:) :: RWORK
         complex,allocatable,dimension(:) :: WORK

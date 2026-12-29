@@ -20,7 +20,6 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 	integer :: w90basis,nvec
 	real,dimension(w90basis,3) :: tau
 	logical :: use_center_phase
-	real :: a,vcell1
 	real :: ez,w
 	
 	real,dimension(nvec,3) :: rvec
@@ -42,15 +41,12 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 	real,dimension(3,3) :: rlat
 
 	real :: tolr
-	integer :: ktol
 	
 	complex:: matrizelbse
 
 	real,parameter:: pi=acos(-1.)
 
-	real :: auxi
 
-	real :: modk
 
 	real,dimension(3) :: ediel
 
@@ -370,157 +366,6 @@ end function matrizelbse
 
 
 
-subroutine opticalactivity(dimse,excitonvec,hopt,activity,description)
-! <0|r|S> = sum_j conjg(A_j^S) <c|r|v>_j, consistent with the <v2|v1> kernel
-
-	implicit none
-
-
-	integer :: dimse
-	real,dimension(dimse) :: activity
-	complex :: actaux
-	real :: description(dimse)
-	complex,dimension(dimse) :: hopt
-	complex,dimension(dimse,dimse) :: excitonvec
-
-	integer :: i,j
-	
-
-	activity=0.
-	actaux=cmplx(0.,0.)
-
-	do i=1,dimse
-
-		do j=1,dimse
-
-		
-		actaux=actaux+(conjg(excitonvec(j,i))*hopt(j))
-
-		end do
-
-		activity(i)=actaux*conjg(actaux)
-
-		if (activity(i) .gt. 0.1) then
-
-			description(i)= 1.
-
-		else if ( (activity(i) .lt. 0.1) .and. (activity(i) .gt. 1.0e-8)) then
-
-			description(i)= 0.
-
-		else
-
-			description(i)= -1.
-
-
-		end if
-	
-		actaux=cmplx(0.,0.)
-
-
-	end do
-
-
-
-end subroutine opticalactivity
-
-subroutine excitonil(i,w90basis,nc,nv,ncount,stt,ndim,wf,lc,pinter,pintra)
-
-	implicit none
-
-	integer :: i !numero do estado excitonico
-
-	integer :: j,k,nc,nv
-
-	integer :: w90basis
-	integer :: ncount,ndim
-	integer,dimension(ncount*nc*nv,4) :: stt
-
-	complex,dimension(ndim) :: wf
-
-	real,dimension(ncount,2*w90basis) :: lc
-
-	real :: pinter,pintra
-
-	real :: inter,intra
-
-	real :: p1c,p1v,p2c,p2v
-
-
-	pinter = 0d0
-	pintra = 0d0
-
-	do j=1,ndim
-
-		p1c = 1d0-lc(stt(j,4),stt(j,3))
-		p1v = 1d0-lc(stt(j,4),stt(j,2))
-
-		p2c = lc(stt(j,4),stt(j,3))
-		p2v = lc(stt(j,4),stt(j,2))
-
-
-		intra = (p1c*p1v)+(p2c*p2v)
-
-		inter = (p1c*p2v)+(p2c*p1v)
-
-
-		pinter = pinter + Real(conjg(wf(j))*wf(j)*inter)
- 
-		pintra = pintra + Real(conjg(wf(j))*wf(j)*intra)
-
-	end do
-
-
-end subroutine excitonil
-
-
-
-subroutine dielbse(dimse,excitonvec,hopt1,hopt2,activity)
-! <0|r|S> = sum_j conjg(A_j^S) <c|r|v>_j, consistent with the <v2|v1> kernel
-
-	implicit none
-
-
-	integer :: dimse
-	real,dimension(dimse) :: activity, exciton
-	real :: actaux
-	complex,dimension(dimse) :: hopt1,hopt2
-	complex,dimension(dimse,dimse) :: excitonvec
-
-	integer :: i,j,k
-	
-
-	activity=0.0
-	actaux=0.0
-
-	do i=1,dimse
-
-
-
-		do j=1,dimse
-			do k=1,dimse
-
-
-		actaux=actaux+(conjg(excitonvec(j,i))*hopt1(j)*excitonvec(k,i)*conjg(hopt2(k)))
-
-		end do
-			end do
-
-		activity(i)=actaux
-
-	
-	
-		actaux=0.0
-
-
-	end do
-
-
-
-end subroutine dielbse
-
-
-
 subroutine dielbsep(nthread,dimse,excitonvec,hopt1,hopt2,activity)
 ! <0|r|S> = sum_j conjg(A_j^S) <c|r|v>_j, consistent with the <v2|v1> kernel
 
@@ -529,13 +374,12 @@ subroutine dielbsep(nthread,dimse,excitonvec,hopt1,hopt2,activity)
 
 
 	integer :: dimse,nthread
-	real,dimension(dimse) :: activity, exciton
+	real,dimension(dimse) :: activity
 	complex :: actaux,actaux2
 	complex,dimension(dimse) :: hopt1,hopt2
 	complex,dimension(dimse,dimse) :: excitonvec
-	integer,dimension(dimse,4) :: stt
 
-	integer :: i,j,k,no
+	integer :: i,j
 	
 
 	call OMP_SET_NUM_THREADS(nthread)
@@ -592,12 +436,12 @@ subroutine dielbsev(nthread,dimse,excitonvec,hopt,activity)
 
 
 	integer :: dimse,nthread
-	real,dimension(dimse) :: activity, exciton
+	real,dimension(dimse) :: activity
 	complex :: actaux
 	complex,dimension(dimse) :: hopt
 	complex,dimension(dimse,dimse) :: excitonvec
 
-	integer :: i,j,k
+	integer :: i,j
 
 	call OMP_SET_NUM_THREADS(nthread)	
 
@@ -1111,7 +955,7 @@ subroutine exclft(sysdim,ngrid,rlat,fosc,enexc,lft) !tempo de vida exciton
 
 	implicit none
 	integer,dimension(3) :: ngrid
-	real :: lft,fosc,refr,enexc
+	real :: lft,fosc,enexc
 	real,dimension(3,3) :: rlat
 	
 	real,parameter :: cfe= 7.297E-3 !constante estrutura fina

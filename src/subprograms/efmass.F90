@@ -9,7 +9,7 @@ subroutine efmass_num(nthreads,dft,outputfolder,params,emfile,h,nocpf,fermishift
 
 	type(basis_t) :: basis
 	
-	integer :: i,j,k,erro,j2,n
+	integer :: i,erro,n
 	integer :: nthreads
 	character(len=70) :: params   !parametros TB
 	character(len=70) :: outputfolder    !pasta saida
@@ -18,7 +18,7 @@ subroutine efmass_num(nthreads,dft,outputfolder,params,emfile,h,nocpf,fermishift
 	real,parameter :: pi=acos(-1.)
 	real,allocatable,dimension(:) :: eigv,eigvm
 	complex,allocatable,dimension(:,:) :: autovetores
-	real :: exc,sme
+	real :: exc
 	real,dimension(3) :: mag
 
 	
@@ -155,7 +155,7 @@ subroutine efmass(nthreads,dft,outputfolder,params,emfile,nocpf,fermishift,exc,m
 
 	type(basis_t) :: basis
 
-	integer :: i,j,k,erro,j2,n
+	integer :: i,k,erro,n
 	integer :: nthreads
 	character(len=70) :: params   !parametros TB
 	character(len=70) :: outputfolder    !pasta saida
@@ -163,7 +163,7 @@ subroutine efmass(nthreads,dft,outputfolder,params,emfile,nocpf,fermishift,exc,m
 	real,parameter :: pi=acos(-1.)
 	real,allocatable,dimension(:) :: eigv
 	complex,allocatable,dimension(:,:) :: autovetores
-	real :: exc,sme
+	real :: exc
 	
 	integer :: nocpf
 	real :: fermishift

@@ -51,7 +51,7 @@ subroutine hamiltonian_nort_input_read(unidade,inputfile)
 	integer :: i,j,k
 	integer :: unidade,erro
 	integer :: flagaux
-	character(len=70) :: inputfile,charflag
+	character(len=70) :: inputfile
 	character(len=1) :: cflag
 
 	! PARAMS_FORMAT= "binary" (default): the file of siesta2wtb.py in its binary layout, utils/wtb_tbfile.py
@@ -549,7 +549,6 @@ subroutine input_read
 	character(len=1024) :: rawline
 	character(len=1024) :: ediel_input
 	logical :: hasline
-	character(len=70) :: add
 	integer :: erro
 	integer :: ic
 

@@ -15,10 +15,9 @@ subroutine lifetime(sysdim,numbse,ngrid,rlat,nc,nv,outputfolder)
 	integer :: erro
 	real,allocatable,dimension(:,:) :: refr
 	real,allocatable,dimension(:,:) :: fosc
-	integer :: dimbse,i,j
+	integer :: dimbse,i
 	
-	real :: resx,resy,resz
-	real :: refraux,foscaux
+	real :: foscaux
 	real,dimension(4) :: lft
 	
 	
@@ -110,10 +109,9 @@ subroutine lifetimepol(sysdim,numbse,ngrid,rlat,nc,nv,outputfolder)
 	integer :: erro
 	real,allocatable,dimension(:,:) :: refr
 	real,allocatable,dimension(:,:) :: fosc
-	integer :: dimbse,i,j
+	integer :: dimbse,i
 	
-	real :: resx,resy,resz
-	real :: refraux,foscaux
+	real :: foscaux
 	real,dimension(6) :: lft
 	
 	

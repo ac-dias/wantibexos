@@ -41,7 +41,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 	real,allocatable,dimension(:) :: orbweight
 
-	real :: kx,ky,kz,kp
+	real :: kx,ky,kz
 
 
 	integer  :: ndim,counter
@@ -65,31 +65,22 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 	!variaveis para grafico dos
 
-	real :: at0
 
 	!modificacoes versao 2.1
 
 	integer :: nthreads
 	integer,dimension(3) :: ngrid
-	integer :: nc,nv
 	!integer :: ncrpa,nvrpa
 	!integer :: ncbz,nvbz
 	real :: edos0,edosf,numdos
-	real :: ebse0,ebsef,numbse
-	real :: sme,exc,rk
+	real :: sme,exc
 	real,dimension(3) :: mshift
-	real :: ktol
 	character(len=70) :: params   !parametros TB
 	character(len=70) :: orbw     !peso orbitais lcount
-	character(len=70) :: kpaths    !kpath
-	character(len=70) :: kpathsbse    !kpath
 	!character(len=70) :: diein    !ambiente dieletrico
 	character(len=70) :: outputfolder    !pasta saida
-	character(len=70) :: calcparms
-	character(len=70) :: meshtype
-	character(len=5) :: coultype
 	character(len=1) :: dft
-	real,dimension(3) :: ediel,mag
+	real,dimension(3) :: mag
 	integer :: nocpf
 	real :: fermishift
 	

@@ -143,14 +143,14 @@ subroutine dielbseptemp(nthread,dimse,excitonvec,hopt1,hopt2,fdeh,activity)
 
 
 	integer :: dimse,nthread
-	real,dimension(dimse) :: activity, exciton
+	real,dimension(dimse) :: activity
 	complex :: actaux,actaux2
 	complex,dimension(dimse) :: hopt1,hopt2
 	real,dimension(dimse) :: fdeh
 	complex,dimension(dimse,dimse) :: excitonvec
 
 
-	integer :: i,j,k,no
+	integer :: i,j
 	
 
 	call OMP_SET_NUM_THREADS(nthread)

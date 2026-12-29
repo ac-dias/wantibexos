@@ -4,7 +4,7 @@ subroutine hlm(kx,ky,kz,ffactor,w90basis,nvec,rlat,rvec,hopmatrices,&
 	implicit none
 
 	
-	integer :: i,j,k
+	integer :: i
 
 	integer :: w90basis,nvec
 
@@ -22,13 +22,11 @@ subroutine hlm(kx,ky,kz,ffactor,w90basis,nvec,rlat,rvec,hopmatrices,&
 
 	real,dimension(nvec,w90basis,w90basis) :: hopmatrices,ihopmatrices
 
-	real,dimension(w90basis,w90basis) :: hopmatrices2,ihopmatrices2
 
 	complex,dimension(nvec) :: kvecs
 
 	complex,dimension(nvec) :: kvecsx,kvecsy,kvecsz
 
-	complex,dimension(w90basis,w90basis) :: basisc,ibasisc !matrizes de mudanca de base
 
 	complex,parameter :: imag=cmplx(0.0,1.0)
 
@@ -103,7 +101,6 @@ subroutine optsp(ev,vv,ec,vc,kx,ky,kz,ffactor,sme,&
 
 	implicit none
 
-	integer :: i,j,k
 
 	integer :: w90basis,nvec
 
@@ -127,7 +124,6 @@ subroutine optsp(ev,vv,ec,vc,kx,ky,kz,ffactor,sme,&
 
 	complex :: hrx,hry,hrz
 
-	real :: exx,exy,exz,eyy,eyz,ezz
 
 
 
@@ -452,11 +448,10 @@ subroutine optdiel(rtype,vc,dimse,ngrid,elux,exciton,fosc,sme,rpart,ipart)
 	implicit none
 
 	real :: elux
-	real :: gaussian	
 	integer :: dimse
 	real :: sme,smeavg,smef
 	real :: rpart,ipart
-	integer :: i,j
+	integer :: i
 
 	integer :: rtype
 	real :: delta
@@ -586,7 +581,6 @@ subroutine optspbz(vv,vc,kx,ky,kz,ffactor,w90basis,nvec,rlat,rvec,hopmatrices,ih
 
 	implicit none
 
-	integer :: i,j,k
 
 	integer :: w90basis,nvec
 
@@ -598,7 +592,6 @@ subroutine optspbz(vv,vc,kx,ky,kz,ffactor,w90basis,nvec,rlat,rvec,hopmatrices,ih
 
 	integer,dimension(nvec) :: ffactor
 
-	complex,dimension(w90basis,w90basis) :: htbx,htby,htbz
 
 	complex,dimension(w90basis,w90basis) :: hx,hy,hz
 

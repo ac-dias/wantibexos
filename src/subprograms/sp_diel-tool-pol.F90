@@ -18,7 +18,6 @@ subroutine spdielrawpol(nthreads,dft,outputfolder,renorm,params,ngrid,nc,nv,ebse
 	real,allocatable,dimension(:) :: exxf,eyyf,ezzf 
 	real,allocatable,dimension(:) :: espf,esmf 
 
-	real :: flag
 	real :: vc
 	real :: elux
 
@@ -42,21 +41,11 @@ subroutine spdielrawpol(nthreads,dft,outputfolder,renorm,params,ngrid,nc,nv,ebse
 	integer :: nc,nv
 	!integer :: ncrpa,nvrpa
 	!integer :: ncbz,nvbz
-	real :: edos0,edosf,numdos
 	real :: ebse0,ebsef,numbse
-	real :: sme,exc,rk
-	real,dimension(3) :: mshift
-	real :: ktol
+	real :: sme
 	character(len=70) :: params   !parametros TB
-	character(len=70) :: orbw     !peso orbitais lcount
-	character(len=70) :: kpaths    !kpath
-	character(len=70) :: kpathsbse    !kpath
 	!character(len=70) :: diein    !ambiente dieletrico
 	character(len=70) :: outputfolder    !pasta saida
-	character(len=70) :: calcparms
-	character(len=70) :: meshtype
-	character(len=5) :: coultype
-	real,dimension(3) :: ediel
 	logical :: renorm
 	character(len=1) :: dft
 
