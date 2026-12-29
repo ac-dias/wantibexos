@@ -68,7 +68,7 @@ subroutine bse_hamiltonian_write(filename,metadata,nrows,ncols,hbse,ok)
 	complex,intent(in) :: hbse(nrows,ncols)
 	logical,intent(out) :: ok
 	character(len=8),parameter :: magic = 'WTBSEH02'
-	integer,parameter :: format_version = 2
+	integer,parameter :: format_version = 3
 	integer :: unit,io_status
 
 	ok = .false.
@@ -94,7 +94,7 @@ subroutine bse_hamiltonian_read(filename,metadata,nrows,ncols,hbse,ok)
 	complex,intent(out) :: hbse(nrows,ncols)
 	logical,intent(out) :: ok
 	character(len=8),parameter :: magic = 'WTBSEH02'
-	integer,parameter :: format_version = 2
+	integer,parameter :: format_version = 3
 	character(len=8) :: file_magic
 	integer :: unit,io_status,file_version,file_metadata(3)
 
@@ -109,7 +109,7 @@ subroutine bse_hamiltonian_read(filename,metadata,nrows,ncols,hbse,ok)
 		return
 	end if
 
-	if (file_magic /= magic .or. file_version /= format_version .or. &
+	if (file_magic /= magic .or. (file_version /= format_version .and. file_version /= 2) .or. &
 	    any(file_metadata /= metadata)) then
 		close(unit)
 		return
@@ -122,17 +122,19 @@ subroutine bse_hamiltonian_read(filename,metadata,nrows,ncols,hbse,ok)
 end subroutine bse_hamiltonian_read
 
 
-subroutine bse_kpath_checkpoint_write(filename,iq,dimbse,qpoint,fingerprint,eigenvalues,ok)
+subroutine bse_kpath_checkpoint_write(filename,iq,dimbse,qpoint,record,xhash,eigenvalues,ok)
 
+	use bse_run_record, only: run_record,record_write
 	implicit none
 
 	character(len=*),intent(in) :: filename
 	integer,intent(in) :: iq,dimbse
 	real,intent(in) :: qpoint(4),eigenvalues(dimbse)
-	integer(kind=8),intent(in) :: fingerprint(2)
+	type(run_record),intent(in) :: record
+	integer(kind=8),intent(in) :: xhash(2)
 	logical,intent(out) :: ok
 	character(len=8),parameter :: magic = 'WTBQP001'
-	integer,parameter :: format_version = 2
+	integer,parameter :: format_version = 3
 	integer :: unit,io_status
 	character(len=320) :: temporary_filename
 
@@ -142,7 +144,8 @@ subroutine bse_kpath_checkpoint_write(filename,iq,dimbse,qpoint,fingerprint,eige
 	     form='unformatted',action='write',iostat=io_status)
 	if (io_status /= 0) return
 
-	write(unit,iostat=io_status) magic,format_version,iq,dimbse,qpoint,fingerprint
+	write(unit,iostat=io_status) magic,format_version,iq,dimbse,qpoint,xhash
+	if (io_status == 0) call record_write(unit,record,io_status)
 	if (io_status == 0) write(unit,iostat=io_status) eigenvalues
 	close(unit,iostat=io_status)
 	if (io_status /= 0) return
@@ -152,36 +155,58 @@ subroutine bse_kpath_checkpoint_write(filename,iq,dimbse,qpoint,fingerprint,eige
 end subroutine bse_kpath_checkpoint_write
 
 
-! ok: eigenvalues hold the energies of this Q; stale: there is a checkpoint, but of another calculation (or of an older format)
-subroutine bse_kpath_checkpoint_read(filename,iq,dimbse,qpoint,fingerprint,eigenvalues,ok,stale)
+! ok: eigenvalues hold the energies of this Q for the present input (record; xhash: exchange form factors of this Q)
+subroutine bse_kpath_checkpoint_read(filename,iq,dimbse,qpoint,record,xhash,eigenvalues,ok)
 
+	use bse_run_record, only: run_record,record_read,record_compare
 	implicit none
 
 	character(len=*),intent(in) :: filename
 	integer,intent(in) :: iq,dimbse
 	real,intent(in) :: qpoint(4)
 	real,intent(out) :: eigenvalues(dimbse)
-	integer(kind=8),intent(in) :: fingerprint(2)
-	logical,intent(out) :: ok,stale
+	type(run_record),intent(in) :: record
+	integer(kind=8),intent(in) :: xhash(2)
+	logical,intent(out) :: ok
 	character(len=8),parameter :: magic = 'WTBQP001'
-	integer,parameter :: format_version = 2
+	integer,parameter :: format_version = 3
 	character(len=8) :: file_magic
 	integer :: unit,io_status,file_version,file_iq,file_dimbse
+	integer :: ndiff
+	type(run_record) :: saved
 	real :: file_qpoint(4)
-	integer(kind=8) :: file_fingerprint(2)
+	integer(kind=8) :: file_xhash(2),old_hash(2)
 	real,allocatable :: file_eigenvalues(:)
 
 	ok = .false.
-	stale = .false.
 	open(newunit=unit,file=trim(filename),status='old',access='stream', &
 	     form='unformatted',action='read',iostat=io_status)
 	if (io_status /= 0) return
 
-	read(unit,iostat=io_status) file_magic,file_version,file_iq,file_dimbse,file_qpoint,file_fingerprint
-	if (io_status /= 0 .or. file_magic /= magic .or. file_version /= format_version .or. &
-	    file_iq /= iq .or. file_dimbse /= dimbse .or. maxval(abs(file_qpoint-qpoint)) > 1.0e-6 .or. &
-	    any(file_fingerprint /= fingerprint)) then
-		stale = .true.
+	read(unit,iostat=io_status) file_magic,file_version,file_iq,file_dimbse,file_qpoint
+	if (io_status /= 0 .or. file_magic /= magic .or. file_version < 1 .or. file_version > format_version .or. &
+	    file_iq /= iq .or. file_dimbse /= dimbse .or. maxval(abs(file_qpoint-qpoint)) > 1.0e-6) then
+		close(unit)
+		return
+	end if
+
+	! versions 1 and 2 do not hold the input: used as they are (bse_kpath_checkpoint_scan gives the warning)
+	file_xhash = xhash
+	if (file_version == 2) read(unit,iostat=io_status) old_hash
+	if (file_version == 3) then
+		read(unit,iostat=io_status) file_xhash
+		if (io_status == 0) call record_read(unit,saved,io_status)
+		if (io_status == 0) then
+			call record_compare(saved,record,ndiff,[integer ::])
+			if (ndiff > 0) io_status = 1
+		end if
+	end if
+	if (io_status /= 0) then
+		close(unit)
+		return
+	end if
+	if (any(file_xhash /= xhash)) then
+		write(*,'(A,I0,A)') ' BSE_KPATH_CHECKPOINT: the exchange form factors of Q ',iq,' (BSE_FF_FILE.x*) changed: recalculated'
 		close(unit)
 		return
 	end if
@@ -198,6 +223,69 @@ subroutine bse_kpath_checkpoint_read(filename,iq,dimbse,qpoint,fingerprint,eigen
 	ok = (io_status == 0)
 
 end subroutine bse_kpath_checkpoint_read
+
+
+
+! before the q loop, by one process: tells which checkpoints of the folder cannot be used, and why
+subroutine bse_kpath_checkpoint_scan(prefix,nqpath,dimbse,qpoints,record,logunit)
+
+	use iso_fortran_env, only: output_unit
+	use bse_run_record, only: run_record,record_read,record_compare
+	implicit none
+
+	character(len=*),intent(in) :: prefix
+	integer,intent(in) :: nqpath,dimbse,logunit
+	real,intent(in) :: qpoints(nqpath,4)
+	type(run_record),intent(in) :: record
+	type(run_record) :: saved,first
+	character(len=8) :: magic,label
+	integer :: unit,io_status,file_version,head(2),i,iu,ndiff,nother,nold,nmoved,units(2)
+	integer(kind=8) :: xhash(2)
+	real :: q(4)
+
+	nother = 0
+	nold = 0
+	nmoved = 0
+	do i=1,nqpath
+		write(label,'(I8.8)') i
+		open(newunit=unit,file=trim(prefix)//'_q'//label//'.bin',status='old',access='stream', &
+		     form='unformatted',action='read',iostat=io_status)
+		if (io_status /= 0) cycle
+		read(unit,iostat=io_status) magic,file_version,head,q
+		if (io_status == 0 .and. magic == 'WTBQP001') then
+			ndiff = 0
+			if (file_version == 3) then
+				read(unit,iostat=io_status) xhash
+				if (io_status == 0) call record_read(unit,saved,io_status)
+				if (io_status == 0) call record_compare(saved,record,ndiff,[integer ::])
+			end if
+			if (ndiff > 0) then
+				if (nother == 0) first = saved
+				nother = nother+1
+			else if (head(2) /= dimbse .or. maxval(abs(q-qpoints(i,:))) > 1.0e-6) then
+				nmoved = nmoved+1
+			else if (file_version < 3) then
+				nold = nold+1
+			end if
+		end if
+		close(unit)
+	end do
+
+	units = [output_unit,logunit]
+	do iu=1,2
+		if (nother > 0) then
+			write(units(iu),'(A,I0,A)') ' BSE_KPATH_CHECKPOINT: ',nother, &
+				' checkpoints were made with another input and are recalculated:'
+			call record_compare(first,record,ndiff,units(iu:iu))
+		end if
+		if (nold > 0) write(units(iu),'(A,I0,A)') ' WARNING: BSE_KPATH_CHECKPOINT: ',nold, &
+			' checkpoints of an earlier version of wtb.x, without the input they were made with, are used unchecked'
+		if (nmoved > 0) write(units(iu),'(A,I0,A)') ' BSE_KPATH_CHECKPOINT: ',nmoved, &
+			' checkpoints are of another list of Q (KPATH_BSE=) or matrix size and are recalculated'
+		flush(units(iu))
+	end do
+
+end subroutine bse_kpath_checkpoint_scan
 
 
 subroutine bse_kpath_checkpoint_replace(source,destination,ok)
@@ -392,7 +480,7 @@ subroutine bse_hamiltonian_write_parallel(filename,metadata,dimbse,hbse,locr,loc
 	complex,intent(in) :: hbse(lld,max(1,locc))
 	logical,intent(out) :: ok
 	character(len=8),parameter :: magic = 'WTBSEH02'
-	integer,parameter :: format_version = 2
+	integer,parameter :: format_version = 3
 	integer :: file_handle,filetype,io_status,mpi_ierr,status(MPI_STATUS_SIZE)
 	integer :: char_bytes,integer_bytes,complex_bytes,darray_rank
 	integer :: gsizes(2),distribs(2),dargs(2),psizes(2)
@@ -472,7 +560,7 @@ subroutine bse_hamiltonian_read_parallel(filename,metadata,dimbse,hbse,locr,locc
 	complex,intent(out) :: hbse(lld,max(1,locc))
 	logical,intent(out) :: ok
 	character(len=8),parameter :: magic = 'WTBSEH02'
-	integer,parameter :: format_version = 2
+	integer,parameter :: format_version = 3
 	character(len=8) :: file_magic
 	integer :: file_handle,filetype,io_status,mpi_ierr,status(MPI_STATUS_SIZE)
 	integer :: char_bytes,integer_bytes,complex_bytes,darray_rank,file_version,file_metadata(3)
@@ -505,7 +593,7 @@ subroutine bse_hamiltonian_read_parallel(filename,metadata,dimbse,hbse,locr,locc
 							  file_metadata,3,MPI_INTEGER,status,io_status)
 		end if
 		if (io_status == MPI_SUCCESS) call MPI_File_get_size(file_handle,actual_file_bytes,io_status)
-		if (io_status /= MPI_SUCCESS .or. file_magic /= magic .or. file_version /= format_version .or. &
+		if (io_status /= MPI_SUCCESS .or. file_magic /= magic .or. (file_version /= format_version .and. file_version /= 2) .or. &
 		    any(file_metadata /= metadata) .or. actual_file_bytes < file_bytes) header_ok = .false.
 	end if
 	call MPI_Bcast(header_ok,1,MPI_LOGICAL,0,comm,mpi_ierr)
@@ -761,118 +849,3 @@ subroutine bse_mpi_collective_abort(operation,mpierror)
 
 end subroutine bse_mpi_collective_abort
 #endif
-
-
-! Identifies what the energies of the checkpoints of the q path depend on: the physical input and the content of the files.
-! Not in it: Q and the number of states (checked apart) and what does not change the energies (threads, ranks, BSE_ALGO=).
-! A new input flag that enters the kernel or the bands of the q path has to be added here.
-subroutine bse_kpath_fingerprint(nbands,gwcor,fingerprint)
-
-	use input_variables
-	implicit none
-
-	integer,intent(in) :: nbands
-	real,intent(in) :: gwcor(nbands)
-	integer(kind=8),intent(out) :: fingerprint(2)
-
-	fingerprint = 1
-	call add_text(dft//sysdim//coultype)
-	call add_ints([ngrid,nc,nv,nocpf,tpv_layers,merge(1,0,tpv_cellavg),merge(1,0,bseff),merge(1,0,bseff .and. bseffexch)])
-	call add_reals([mshift,ediel,ktol,ez,w,lc,r0,exc,mag,fermishift])
-	call add_reals([tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_layersep])
-	call add_reals(gwcor)
-	call add_reals([temp])
-	if (temp /= 0.0) then
-		call add_text(ta)
-		call add_reals([st,phavg])
-	end if
-	call bse_fingerprint_file(params,fingerprint)
-	call bse_fingerprint_file(basisset,fingerprint)
-	if (dft /= 'S' .and. len_trim(bsecenterfile) > 0) call bse_fingerprint_file(bsecenterfile,fingerprint)
-	if (bseff) then
-		call bse_fingerprint_file(bsefffile,fingerprint)
-		if (bseffexch) call add_reals([bseffecut])
-	end if
-
-contains
-
-	subroutine add_reals(x)
-		real,intent(in) :: x(:)
-		integer :: i
-		do i=1,size(x)
-			call bse_fingerprint_words(size(transfer(x(i),[0])),transfer(x(i),[0]),fingerprint)
-		end do
-	end subroutine add_reals
-
-	subroutine add_ints(x)
-		integer,intent(in) :: x(:)
-		call bse_fingerprint_words(size(x),x,fingerprint)
-	end subroutine add_ints
-
-	subroutine add_text(x)
-		character(len=*),intent(in) :: x
-		integer :: i
-		call add_ints([(iachar(x(i:i)),i=1,len(x))])
-	end subroutine add_text
-
-end subroutine bse_kpath_fingerprint
-
-
-! adds the content of a file, not its name or date
-subroutine bse_fingerprint_file(filename,fingerprint)
-
-	use iso_fortran_env, only: int8
-	implicit none
-
-	character(len=*),intent(in) :: filename
-	integer(kind=8),intent(inout) :: fingerprint(2)
-	integer,parameter :: block_words = 262144
-	integer,allocatable :: words(:)
-	integer(int8) :: tail(4)
-	integer(kind=8) :: nbytes,left
-	integer :: unit,io_status,n
-
-	open(newunit=unit,file=trim(filename),status='old',access='stream',form='unformatted',action='read',iostat=io_status)
-	if (io_status /= 0) then
-		write(*,*) 'BSE q-path checkpoint: unable to read ',trim(filename)
-		error stop 'BSE_KPATH_CHECKPOINT'
-	end if
-	inquire(unit=unit,size=nbytes)
-	allocate(words(block_words))
-	left = nbytes/4
-	do while (left > 0)
-		n = int(min(left,int(block_words,kind=8)))
-		read(unit,iostat=io_status) words(1:n)
-		if (io_status /= 0) error stop 'BSE q-path checkpoint: error reading an input file'
-		call bse_fingerprint_words(n,words,fingerprint)
-		left = left-n
-	end do
-	tail = 0
-	n = int(mod(nbytes,4_8))
-	if (n > 0) read(unit,iostat=io_status) tail(1:n)
-	close(unit)
-	words(1:3) = [transfer(tail,0),int(mod(nbytes,2147483647_8)),int(nbytes/2147483647_8)]
-	call bse_fingerprint_words(3,words,fingerprint)
-
-end subroutine bse_fingerprint_file
-
-
-! two polynomial hashes modulo 2^31-1: the products stay below 2^63
-subroutine bse_fingerprint_words(n,words,fingerprint)
-
-	implicit none
-
-	integer,intent(in) :: n
-	integer,intent(in) :: words(n)
-	integer(kind=8),intent(inout) :: fingerprint(2)
-	integer(kind=8),parameter :: p = 2147483647_8
-	integer(kind=8) :: word
-	integer :: i
-
-	do i=1,n
-		word = int(words(i),kind=8)+2147483648_8
-		fingerprint(1) = mod(fingerprint(1)*1103515245_8+word,p)
-		fingerprint(2) = mod(fingerprint(2)*1566083941_8+word,p)
-	end do
-
-end subroutine bse_fingerprint_words

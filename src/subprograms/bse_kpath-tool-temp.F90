@@ -13,6 +13,7 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	use bse_tables, only: write_exciton
 	use input_variables, only: basisset, bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bse_qfold, tpv_layers
 	use basis_set_subs, only: basis_t, basis_set_read
+	use bse_run_record, only: run_record, record_build
 	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_center_setup
 	use bse_formfactor, only: ff_data, ff_read, ff_destroy, ff_setup_check, ff_mesh_check, ff_overlap_check
 
@@ -61,8 +62,9 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	real :: a,r0,ed
 
-	integer :: ngkpt,nqpath,checkpoints_loaded,checkpoints_restored,checkpoints_stale,checkpoints_other
-	integer(kind=8) :: fingerprint(2)
+	integer :: ngkpt,nqpath,checkpoints_loaded,checkpoints_restored
+	integer(kind=8) :: xhash(2)
+	type(run_record) :: record
 	integer,dimension(3) :: nqgrid
 	real,dimension(3) :: qshift
 
@@ -89,7 +91,7 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	integer,parameter :: bse_mpi_block_elements=16777216
 	integer(kind=8) :: mpi_transfer_elements
 #endif
-	logical :: bsekpathcheckpoint,checkpoint_ok,checkpoint_loaded,checkpoint_stale,qgrid
+	logical :: bsekpathcheckpoint,checkpoint_ok,checkpoint_loaded,qgrid
 	character(len=240) :: checkpoint_path
 	character(len=8) :: checkpoint_label
 	character(len=256) :: qinput
@@ -532,8 +534,15 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	allocate(exk(dimbse,nqpath))
 	exk=0.0
 	checkpoints_loaded=0
-	checkpoints_stale=0
-	if (bsekpathcheckpoint) call bse_kpath_fingerprint(w90basis,gwcor,fingerprint)
+	xhash=0
+	if (bsekpathcheckpoint) then
+		call record_build(record,w90basis,gwcor,.false.,'')
+		if (Node .eq. 0) call bse_kpath_checkpoint_scan(trim(outputfolder)//trim(bsekpathcheckpointfile),nqpath,dimbse,qauxv,record,300)
+#ifdef MPI
+		! the other ranks overwrite the checkpoints that cannot be used only after rank 0 has read them
+		call MPI_BARRIER(MPI_COMM_WORLD,MPIError)
+#endif
+	end if
 	if (Node .eq. 0) then
 		call bse_hamiltonian_memory_report(300,'BSE Q-point Hamiltonian per active MPI rank',dimbse,dimbse)
 	end if
@@ -553,8 +562,7 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		if (bsekpathcheckpoint) then
 			write(checkpoint_label,"(I8.8)") i
 			checkpoint_path=trim(outputfolder)//trim(bsekpathcheckpointfile)//"_q"//checkpoint_label//".bin"
-			call bse_kpath_checkpoint_read(checkpoint_path,i,dimbse,q,fingerprint,exk(:,i),checkpoint_loaded,checkpoint_stale)
-			if (checkpoint_stale) checkpoints_stale=checkpoints_stale+1
+			call bse_kpath_checkpoint_read(checkpoint_path,i,dimbse,q,record,xhash,exk(:,i),checkpoint_loaded)
 			if (checkpoint_loaded) checkpoint_loaded = exk(nstates,i) /= 0.0
 			! Checkpoints hold energies only. Recompute requested wavefunctions.
 			if (checkpoint_loaded.and..not.bsewf) then
@@ -778,7 +786,7 @@ hbse(i2,j)= matrizelbsekqtemp(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,r
 	end if
 
 		if (bsekpathcheckpoint) then
-			call bse_kpath_checkpoint_write(checkpoint_path,i,dimbse,q,fingerprint,exk(:,i),checkpoint_ok)
+			call bse_kpath_checkpoint_write(checkpoint_path,i,dimbse,q,record,xhash,exk(:,i),checkpoint_ok)
 			if (.not. checkpoint_ok) then
 				write(*,*) 'Unable to write BSE q-path checkpoint: ',trim(checkpoint_path)
 #ifdef MPI
@@ -820,19 +828,13 @@ hbse(i2,j)= matrizelbsekqtemp(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,r
 	end do q_loop
 
 	checkpoints_restored=checkpoints_loaded
-	checkpoints_other=checkpoints_stale
 #ifdef MPI
 	if (Nodes .gt. 1) then
 		call MPI_REDUCE(checkpoints_loaded,checkpoints_restored,1,MPI_INTEGER,MPI_SUM,0,MPI_COMM_WORLD,MPIError)
-		call MPI_REDUCE(checkpoints_stale,checkpoints_other,1,MPI_INTEGER,MPI_SUM,0,MPI_COMM_WORLD,MPIError)
 	end if
 #endif
 	if (Node .eq. 0 .and. bsekpathcheckpoint) then
 		write(300,*) 'BSE q-path checkpoints restored:',checkpoints_restored
-		if (checkpoints_other > 0) then
-			write(300,*) 'BSE q-path checkpoints of another calculation, recalculated:',checkpoints_other
-			write(*,*) 'BSE_KPATH_CHECKPOINT: ',checkpoints_other,' checkpoints were of another calculation and were recalculated'
-		end if
 		call flush(300)
 	end if
 

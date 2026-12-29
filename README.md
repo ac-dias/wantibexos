@@ -152,13 +152,30 @@ BSE_HAM_SAVE= T
 BSE_HAM_FILE= bse_hamiltonian.bin
 ```
 
-`BSE_HAM_FILE` is relative to `OUTPUT=`.  For a restart, keep all physical BSE
-settings and the input Hamiltonian unchanged, set `BSE_HAM_READ= T`, and leave
-`BSE_HAM_SAVE` false.  The restart still evaluates the single-particle
+`BSE_HAM_FILE` is relative to `OUTPUT=`.  For a restart, set `BSE_HAM_READ= T`
+and leave `BSE_HAM_SAVE` false.  The restart still evaluates the single-particle
 quantities needed for the optical spectrum, but skips construction of the BSE
-Hamiltonian.  Checkpoints are native binary files and should be reused with the
-same executable/platform.  Their header validates the matrix dimension and
-matrix layout, but cannot detect changed physical inputs.
+Hamiltonian.  The file keeps the flags the matrix depends on, with their values,
+and a hash of the content of the input files (Hamiltonian, basis set, centres,
+form factors, GW correction).  With another input the run stops and lists what is
+different, for example:
+
+```
+ BSE_HAM_READ: ./out/bse_hamiltonian.bin was made with another input:
+   COULOMB_POT=              saved: V2DT   now: V3D
+   PARAMS_FILE=              saved: m.dat (content 2570B2D3)   now: m5.dat (content 097FED18)
+   scissor (PARAMS_FILE)     saved: 0.000000   now: 0.500000
+```
+
+What changes only the spectrum (`CSHIFT`, `NESPEC`, ...) can be changed freely.
+The file also keeps the band states the matrix was built with, and the restart
+uses them: a matrix saved by one compiler can be read by another.  Files of
+earlier versions of `wtb.x` hold neither the input nor the states.  They are used
+with a warning and without any check: keep the flags of the run that saved them
+and the same executable and machine, otherwise the energies or the spectrum are
+wrong.  A file left incomplete by an interrupted run is refused.
+`python3 tests/test_bse_ham_restart_app.py /path/to/wtb.x [--mpiexec /path/to/mpiexec] [--saver /path/to/other/wtb.x]`
+checks it.
 
 For distributed MPI BSE runs, the checkpoint is a single global matrix written
 with MPI-IO.  It can be restarted with a different MPI rank count or
@@ -1295,12 +1312,12 @@ BSE_KPATH_CHECKPOINT_FILE= bse_kpath_checkpoint
 Each completed Q point writes its eigenvalue block in the output directory as
 `<prefix>_q########.bin`.  On the next run with the same option, valid
 files of the same calculation are reused automatically; missing or incomplete
-files are recalculated.  Each file keeps a fingerprint of the physical input
-(potential, mesh, bands, scissor, temperature, ...) and of the content of the
-Hamiltonian, basis set, `BSE_CENTER_FILE=`, `BSE_FF_FILE=` and GW correction
-files.  A checkpoint with another fingerprint, or written before December 2026, is
-recalculated and overwritten, and the number of them is written on the screen
-and in `log_bse_kpath.dat`; to keep the checkpoints of two calculations in one
+files are recalculated.  Each file keeps the input it was made with, as the
+matrix of `BSE_HAM_SAVE=` does.  Checkpoints made with another input are
+recalculated and overwritten; the flags that differ are listed at the start of
+the q loop, on the screen and in `log_bse_kpath.dat`.  Checkpoints of earlier
+versions of `wtb.x` do not hold the input: they are used, with a warning.
+To keep the checkpoints of two calculations in one
 folder use different prefixes.  The file is first written as a temporary
 file and then atomically renamed, so an interrupted write cannot replace a
 previous valid checkpoint.  Checkpoints are native binary files: reuse them

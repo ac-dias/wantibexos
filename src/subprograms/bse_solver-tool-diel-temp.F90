@@ -22,6 +22,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_center_setup, &
 		center_phase_build, rmn_apply_q0_optical_correction, rmn_dfts_dipoles
 	use basis_set_subs, only: basis_t, basis_set_read
+	use bse_run_record, only: run_record, record_build, record_check_file, record_append
 	use bse_formfactor, only: ff_data, ff_read, ff_destroy, ff_setup_check, ff_mesh_check, &
 		ff_overlap_check, ff_exchange_setup
 
@@ -92,7 +93,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	real :: fermishift
 	character(len=12) :: bsealgo
 	character(len=70) :: bsehamfile
-	logical :: bsehamwrite,bsehamread,bseham_ok
+	logical :: bsehamwrite,bsehamread,bseham_ok,bseham_states
 	character(len=1) :: dft
 	real,dimension(3) :: mag	
 	complex,allocatable,dimension(:,:,:) :: sk	
@@ -127,6 +128,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	integer :: LDZ
 	integer,allocatable,dimension(:) :: ISUPPZ
 	integer,dimension(3) :: bseham_metadata
+	type(run_record) :: record
 	character(len=160) :: bseham_path
 
 	!modificacoes versao 2.1
@@ -638,6 +640,34 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		ipa_t(2) = omp_get_wtime()-ipa_tw
 	end if
 #endif
+	allocate(gwcor(w90basis))
+	call gwcor_read(outputfolder,w90basis,gwcor,"BSE")
+
+	! BSE_HAM_SAVE / BSE_HAM_READ: the input the matrix is made with; a matrix of another input is refused. The band states of the
+	! file replace those just calculated: everything below (vertices, spectrum, exciton files) is in the basis of the matrix
+	if (bsehamwrite .or. bsehamread) then
+		if (Node == 0) call record_build(record,w90basis,gwcor,.true.,&
+			merge('complete (ELPA)','upper (no ELPA)',Nodes > 1 .and. use_elpa))
+		if (bsehamread) then
+			if (Node == 0) then
+				call record_check_file(trim(outputfolder)//trim(bsehamfile),record,300,nocpk,vector,bseham_states,bseham_ok)
+				if (.not. bseham_ok) then
+#ifdef MPI
+					call MPI_ABORT(MPI_COMM_WORLD,1,MPIError)
+#endif
+					stop 1
+				end if
+			end if
+#ifdef MPI
+			call MPI_BCAST(bseham_states,1,MPI_LOGICAL,0,MPI_COMM_WORLD,MPIError)
+			if (bseham_states .and. Nodes > 1) then
+				call bse_mpi_bcast_complex_blocks(vector,size(vector,kind=8),0,MPI_COMM_WORLD,MPIError,bse_mpi_block_elements)
+				if (MPIError /= MPI_SUCCESS) call bse_mpi_collective_abort('band states of BSE_HAM_READ',MPIError)
+			end if
+#endif
+		end if
+	end if
+
 	do i=1,ngkpt
 		do j=1,nc+nv
 			eigv(i,j) = eigt(j,i)
@@ -842,8 +872,6 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	deallocate(eigt)
 
 	! G0W0 quasi-particle energies: transitions and BSE diagonal (the vertex above keeps the DFT ones)
-	allocate(gwcor(w90basis))
-	call gwcor_read(outputfolder,w90basis,gwcor,"BSE")
 	egap = huge(egap)
 	do i=1,ngkpt
 		do j=1,nc+nv
@@ -1016,7 +1044,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			call bse_hamiltonian_read(bseham_path,bseham_metadata,dimbse,dimbse,hbse,bseham_ok)
 			if (.not. bseham_ok) then
 				write(*,*) 'Unable to read a compatible BSE Hamiltonian: ',trim(bseham_path)
-				stop
+				stop 1
 			end if
 		else
 			hbse=0.0
@@ -1037,6 +1065,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			!$omp end parallel do
 			if (bsehamwrite) then
 				call bse_hamiltonian_write(bseham_path,bseham_metadata,dimbse,dimbse,hbse,bseham_ok)
+				if (bseham_ok) call record_append(bseham_path,record,nocpk,vector,bseham_ok)
 				if (.not. bseham_ok) then
 					write(*,*) 'Unable to save BSE Hamiltonian: ',trim(bseham_path)
 					stop
@@ -1110,6 +1139,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			if (bsehamwrite) then
 				call bse_hamiltonian_write_parallel(bseham_path,bseham_metadata,dimbse,hbse_dist,locr,locc,lld, &
 									   mb,nb,nprow,npcol,myrow,mycol,MPI_COMM_WORLD,bseham_ok)
+				if (Node == 0 .and. bseham_ok) call record_append(bseham_path,record,nocpk,vector,bseham_ok)
 				if (.not. bseham_ok) then
 					write(*,*) 'Unable to save BSE Hamiltonian: ',trim(bseham_path)
 					call MPI_ABORT(MPI_COMM_WORLD, 1, MPIError)

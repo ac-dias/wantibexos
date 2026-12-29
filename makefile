@@ -21,6 +21,7 @@ SUBROUTINE_NAMES := \
     basis_set_subs \
     berry_curvature_subs \
     boltzmann_subs \
+    bse_run_record \
     bse_hamiltonian_io \
     bse_realbasis \
     bse_symmetry \
@@ -114,6 +115,10 @@ $(BUILD_DIR)/subprograms/bands-kpath-tool.o $(BUILD_DIR)/subprograms/tdos-tool-s
     $(BUILD_DIR)/subprograms/berry_curvature_kpath-tool.o $(BUILD_DIR)/subprograms/sp_opt_bz-tool.o $(BUILD_DIR)/subprograms/s_gw_mesh.o: \
     $(BUILD_DIR)/subroutines/mpi_kdist.o
 $(BUILD_DIR)/subroutines/mpi_kdist.o: $(BUILD_DIR)/subroutines/bse_hamiltonian_io.o
+# the input list kept in the saved BSE matrices and checkpoints
+$(BUILD_DIR)/subroutines/bse_hamiltonian_io.o $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o \
+    $(BUILD_DIR)/subprograms/bse_solver-tool-diel-temp.o $(BUILD_DIR)/subprograms/bse_kpath-tool.o \
+    $(BUILD_DIR)/subprograms/bse_kpath-tool-temp.o: $(BUILD_DIR)/subroutines/bse_run_record.o
 $(BUILD_DIR)/subroutines/mhkpack_subs.o: $(BUILD_DIR)/subroutines/mpi_kdist.o
 $(BUILD_DIR)/subroutines/coulomb_pot.o: $(BUILD_DIR)/subroutines/dielectric_models.o
 # every subprogram that reads the Hamiltonian reads the basis set
