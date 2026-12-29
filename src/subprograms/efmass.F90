@@ -3,7 +3,11 @@ subroutine efmass_num(nthreads,dft,outputfolder,params,emfile,h,nocpf,fermishift
 
 	use omp_lib
 	use hamiltonian_input_variables
+	use basis_set_subs, only: basis_t, basis_set_read
+	use input_variables, only: basisset
 	implicit none
+
+	type(basis_t) :: basis
 	
 	integer :: i,j,k,erro,j2,n
 	integer :: nthreads
@@ -57,6 +61,9 @@ subroutine efmass_num(nthreads,dft,outputfolder,params,emfile,h,nocpf,fermishift
 	ovp = 0.0
 
 	end select	
+
+	! basis set of the Hamiltonian
+	call basis_set_read(basisset,w90basis,systype,basis)
 	
 		!reading efective mass input file
 	read(202,*) n
@@ -142,7 +149,11 @@ subroutine efmass(nthreads,dft,outputfolder,params,emfile,nocpf,fermishift,exc,m
 
 	use omp_lib
 	use hamiltonian_input_variables
+	use basis_set_subs, only: basis_t, basis_set_read
+	use input_variables, only: basisset
 	implicit none
+
+	type(basis_t) :: basis
 
 	integer :: i,j,k,erro,j2,n
 	integer :: nthreads
@@ -195,6 +206,9 @@ subroutine efmass(nthreads,dft,outputfolder,params,emfile,nocpf,fermishift,exc,m
 	ovp = 0.0
 
 	end select	
+
+	! basis set of the Hamiltonian
+	call basis_set_read(basisset,w90basis,systype,basis)
 	
 	allocate(autovetores(w90basis,w90basis),eigv(w90basis),eps(w90basis))
 	

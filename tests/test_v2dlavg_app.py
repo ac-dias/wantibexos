@@ -31,6 +31,7 @@ def main():
         text=(path/'tb.dat').read_text().splitlines();text[5]=f'0 0 {height}'
         (path/'tb.dat').write_text('\n'.join(text)+'\n')
         config={'DFT':'"S"','SYSDIM':'"2D"','PARAMS_FILE':'"tb.dat"','PARAMS_FORMAT':'"text"',
+            'BASIS_SET':'"basis_set-NP"',
             'BSE_CENTER_FILE':'"position.dat"','OUTPUT':'"./out/"','CALC_DATA':'"./out/"',
             'NTHREADS':2,'NGX':8,'NGY':8,'NGZ':1,'NOCPF':1,'NBANDSV':1,'NBANDSC':1,
             'SHIFT_1':.017,'SHIFT_2':.019,'SIGMA':.02,'CSHIFT':.08,'RNMD':'F',

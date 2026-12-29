@@ -6,7 +6,11 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
 
 	
 	use mpi_kdist
+	use basis_set_subs, only: basis_t, basis_set_read
+	use input_variables, only: basisset
 	implicit none
+
+	type(basis_t) :: basis
 	integer :: kfirst,klast
 	logical :: root
 	
@@ -127,6 +131,9 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
 	end select
 	end if
 	call bcast_hamil() 	   	
+
+	! basis set of the Hamiltonian
+	call basis_set_read(basisset,w90basis,systype,basis)
     	
    	ngkpt = ngrid(1)*ngrid(2)*ngrid(3) 	
    	allocate(kpts(ngkpt,3))

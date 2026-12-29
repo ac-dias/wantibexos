@@ -10,7 +10,8 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 	use omp_lib
 	use hamiltonian_input_variables
-	use input_variables, only: bsecenterfile, bsecentgrad, bseff, bse_qfold
+	use input_variables, only: basisset, bsecenterfile, bsecentgrad, bseff, bse_qfold
+	use basis_set_subs, only: basis_t, basis_set_read
 	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_center_setup
 
 	use input_variables, only: bse_nstates
@@ -35,6 +36,7 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	logical :: use_center_phase,rmn_ok
 	character(len=256) :: rmn_message
 	real,allocatable,dimension(:,:) :: wannier_centers
+	type(basis_t) :: basis
 
 	real,allocatable,dimension(:) :: eaux !variavel auxiliar para energia
 	complex,allocatable,dimension(:,:) :: vaux !variavel auxiliar para os autovetores
@@ -197,12 +199,16 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	end select
 
+	! basis set of the Hamiltonian
+	call basis_set_read(basisset,w90basis,systype,basis)
+
 	! BSE_CENTER_FILE: for DFT=W the Wannier-centre phases in the direct and
 	! exchange kernels, as in the Q=0 solver (its optical vertex, BSE_CENTER_GRAD
-	! and BSE_FF are Q=0 only); DFT=S takes the orbital centres of basis_set-*.
+	! and BSE_FF are Q=0 only); DFT=S takes the orbital centres of BASIS_SET.
 	use_center_phase=len_trim(bsecenterfile) > 0 .and. dft /= 'S'
 	allocate(wannier_centers(3,w90basis))
 	wannier_centers=0.0
+	if (dft .eq. "S") wannier_centers = transpose(basis%pos)
 	if (use_center_phase) then
 		call rmn_center_setup(trim(bsecenterfile),dft,w90basis,rmn,rmn_ok,rmn_message,wannier_centers)
 		if (.not. rmn_ok) then

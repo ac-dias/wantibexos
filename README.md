@@ -155,9 +155,22 @@ that has it stops with a message to rename it `BSE_CENTER_FILE`. For `DFT=S`
 the results with the new name are the same; for `DFT=W` the kernel then has
 its centre phases.
 
-For `DFT=S` (SIESTA/Honpas files from `utils/siesta2wtb.py`) the orbital
-centres come from the `basis_set-*` file written next to `tb-*.dat`, and the
-kernel uses them with or without `BSE_CENTER_FILE`. The optical vertex is
+For `DFT=S` the orbital centres come from the basis set of the model, the
+`basis_set-*` file that the interfaces write next to the tight-binding file:
+
+```
+BASIS_SET= "basis_set-SOC"
+```
+
+The file (columns `bindex aspecie ax ay az l m spin orbital`, one row per basis
+function in the order of the Hamiltonian, positions in Angstrom) is read by
+`src/subroutines/basis_set_subs.F90`, checked against `PARAMS_FILE` (number of
+functions, spin) and summarized in `log.dat`. `BASIS_SET=` is mandatory in every
+calculation, with `DFT=S` and `DFT=W`: `wtb.x` stops without it and no longer looks
+for `basis_set-NP`, `-sp`, `-nc` or `-soc` in the run directory. With `DFT=W` the
+centres of the file are not used in the calculation. All
+MPI ranks must be able to read it. `make test-basis-set` tests the reader. The
+kernel uses the centres with or without `BSE_CENTER_FILE`. The optical vertex is
 `<c| dH/dk - (Ec+Ev)/2 dS/dk |v>/(Ec-Ev)` in the atomic gauge, which treats
 each orbital as if its charge sat on its centre. `BSE_CENTER_FILE= tb-NP_r.dat`,
 the position matrix `<a,0|r|b,R>` of the basis written by
@@ -639,7 +652,7 @@ BSE_FF_ECUT= 50              # optional: the G of the exchange term up to 50 eV 
 
 (quote file names that contain a `/`, as for `OUTPUT`). `BSE_FF= T` replaces the point-centre
 vertices of the direct kernel (the Wannier-centre phases of `BSE_CENTER_FILE` for `DFT=W`, the
-orbital centres of `basis_set-*` for `DFT=S`) by the pair densities of the orbitals,
+orbital centres of `BASIS_SET` for `DFT=S`) by the pair densities of the orbitals,
 
 ```
 <c k1| exp(iq.r) |c' k2> = sum_mn c_m(k1)^* c'_n(k2) sum_R exp(ik2.R) F_mn(R; q),

@@ -9,15 +9,17 @@ program main
 	use hamiltonian_input_variables
 	use gwcor_mod, only: gwcor_on
 use bse_q_optics, only: rmn_check_centres
+	use basis_set_subs, only: basis_t, basis_set_read
 	implicit none
 	
-	integer :: erro
+	integer :: erro,ibasis,nbasis
 	real:: t0,tf
 	integer,dimension(8) :: values,values2
 
 	real,dimension(3,3) :: rlatv
 	real :: flag
 	character(len=70) ::cflag
+	type(basis_t) :: basis
 
       integer:: MPIError, Node, Nodes
 
@@ -55,7 +57,7 @@ use bse_q_optics, only: rmn_check_centres
     if (Node == 0 ) then
 	if (dft .eq. "S") then
 	! PARAMS_FORMAT= "binary" (default) or "text"
-	call params_header_read(params,systype,scs,efermi,rlatv)
+	call params_header_read(params,systype,scs,efermi,rlatv,nbasis)
 	else
 	OPEN(UNIT=2055, FILE= params,STATUS='unknown', IOSTAT=erro)
     	if (erro/=0) stop "Error opening hamiltonian input file (main)"	
@@ -70,6 +72,10 @@ use bse_q_optics, only: rmn_check_centres
 	read(2055,*) rlatv(1,1),rlatv(1,2),rlatv(1,3)
 	read(2055,*) rlatv(2,1),rlatv(2,2),rlatv(2,3)
 	read(2055,*) rlatv(3,1),rlatv(3,2),rlatv(3,3)
+	read(2055,*) cflag
+	read(2055,*) nbasis
+	! SP: this is the size of the spin up block only; the subprograms check the total
+	if (systype .eq. "SP") nbasis = 0
     close(2055)
 	end if
     endif
@@ -126,7 +132,32 @@ use bse_q_optics, only: rmn_check_centres
 
     endif
 
-	! DFT=W takes the positions of BSE_CENTER_FILE as they are (DFT=S uses the orbital centres of basis_set-*)
+	! every calculation needs the basis set of the model; every rank stops
+	if (len_trim(basisset) .eq. 0) then
+	 if (Node == 0) then
+	  write(2077,*) "ERROR: BASIS_SET= is missing (the basis_set-* file written with PARAMS_FILE)"
+	  call flush(2077)
+	  write(*,*) "BASIS_SET= is mandatory in the input: the basis_set-* file written by the interface with PARAMS_FILE"
+	 end if
+#ifdef MPI
+	 call MPI_Finalize(MPIError)
+#endif
+	 stop 'BASIS_SET= is missing in the input'
+	end if
+
+	if (Node == 0) then
+	 call basis_set_read(basisset,nbasis,systype,basis)
+	 write(2077,"(A)") " Basis set read from "//trim(basisset)
+	 write(2077,"(3(A,I0))") " basis functions: ",basis%n,", atoms: ",basis%natoms,", species: ",basis%nspecies
+	 do ibasis=1,basis%nspecies
+	  write(2077,"(3A,I0,A,I0,A)") "  ",basis%spname(ibasis)(1:4),": ",count(basis%atspecies == ibasis),&
+	   " atoms, ",count(basis%species == ibasis)," basis functions"
+	 end do
+	 write(2077,*)
+	 call flush(2077)
+	end if
+
+	! DFT=W takes the positions of BSE_CENTER_FILE as they are (DFT=S uses the orbital centres of BASIS_SET)
 	if (Node == 0 .and. dft .ne. "S" .and. len_trim(bsecenterfile) .gt. 0 .and. .not. pponly) then
 	 if (bse .or. bsekpath .or. spdiel .or. sppolbz .or. berryk .or. berrybz) then
 	  call rmn_check_centres(trim(bsecenterfile),rlatv,sysdim,2077)

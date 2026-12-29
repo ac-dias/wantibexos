@@ -32,7 +32,8 @@ def fixture(path, fermi, scissor):
                 positions.append(f'{r} 0 0 {a+1} {b+1} ' + ' '.join(xyz))
     (path/'tb.dat').write_text('\n'.join(lines)+'\n')
     (path/'position.dat').write_text('\n'.join(positions)+'\n')
-    (path/'basis_set-NP').write_text('# index species x y z\n1 X 0 0 0\n2 X .32 -.12 .08\n')
+    (path/'basis_set-NP').write_text('bindex aspecie ax ay az l m spin orbital\n'
+                                     '1 X 0 0 0 0 0 0 s\n2 X .32 -.12 .08 0 0 0 s\n')
 
 
 def rows(path):
@@ -110,7 +111,7 @@ def main():
         path = root/f'{mode}-d{int(dipoles)}-s{eta}-{variant}'
         path.mkdir(); (path/'out').mkdir()
         fixture(path, fermi, scissor)
-        config = {'DFT': '"S"', 'PARAMS_FILE': '"tb.dat"', 'PARAMS_FORMAT': '"text"',
+        config = {'DFT': '"S"', 'PARAMS_FILE': '"tb.dat"', 'PARAMS_FORMAT': '"text"', 'BASIS_SET': '"basis_set-NP"',
                   'OUTPUT': '"./out/"', 'CALC_DATA': '"./out/"', 'NTHREADS': 2,
                   'NGX': 3, 'NGY': 1, 'NGZ': 1, 'NOCPF': 1, 'NBANDSC': 1, 'NBANDSV': 1,
                   'SIGMA': eta, 'CSHIFT': cshift, 'FERMI_SHIFT': shift,

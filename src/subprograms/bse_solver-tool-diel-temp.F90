@@ -17,9 +17,10 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 	use omp_lib
 	use hamiltonian_input_variables
-	use input_variables, only: bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bseffecut, sysdim, bse_qfold, bse_nstates
+	use input_variables, only: basisset, bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bseffecut, sysdim, bse_qfold, bse_nstates
 	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_center_setup, &
 		center_phase_build, rmn_apply_q0_optical_correction, rmn_dfts_dipoles
+	use basis_set_subs, only: basis_t, basis_set_read
 	use bse_formfactor, only: ff_data, ff_read, ff_destroy, ff_setup_check, ff_mesh_check, &
 		ff_overlap_check, ff_exchange_setup
 
@@ -32,6 +33,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	real,allocatable,dimension(:,:) :: eigv
 	real,allocatable,dimension(:,:) :: tau !DFT=S orbital centres
+	type(basis_t) :: basis
 	complex,allocatable,dimension(:,:,:) :: vector
 
 	real,allocatable,dimension(:,:) :: kpt !pontos k do grid
@@ -259,10 +261,13 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	end select
 
+	! basis set of the Hamiltonian
+	call basis_set_read(basisset,w90basis,systype,basis)
+
 	! As in bsesolver: BSE_CENTER_FILE, the position matrix <m,0|r|n,R> of the
 	! basis (DFT=W: Wannier90's seedname_r.dat; DFT=S: siesta2wtb.py
 	! --rmatrix), gives the optical vertex, and for DFT=W the Wannier centres
-	! of the kernel (DFT=S takes the orbital centres of basis_set-*). BSE_FF
+	! of the kernel (DFT=S takes the orbital centres of BASIS_SET). BSE_FF
 	! puts the form factors of the orbitals in the kernel instead.
 	use_rmn=len_trim(bsecenterfile) > 0
 	use_dmat=use_rmn .and. dft == 'S'
@@ -726,7 +731,11 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	! DFT=S: orbital centres for the atomic-gauge optical vertex
 	allocate(tau(w90basis,3))
 	tau = 0.0
-	if (dft .eq. "S") call orbital_centres(w90basis,tau)
+	if (dft .eq. "S") then
+		tau = basis%pos
+		! the kernel takes the centres in the place of the Wannier centres of DFT=W
+		wannier_centers = transpose(basis%pos)
+	end if
 	! DFT=S with BSE_CENTER_FILE: the dipoles between basis orbitals, from
 	! the position matrix of siesta2wtb.py --rmatrix, for optdip_s
 	if (use_dmat) then

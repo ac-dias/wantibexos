@@ -9,7 +9,11 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	use mpi_kdist
 	use input_variables, only: projalgo
 
+	use basis_set_subs, only: basis_t, basis_set_read
+	use input_variables, only: basisset
 	implicit none
+
+	type(basis_t) :: basis
 	integer :: kfirst,klast
 	logical :: root
 	real(kind=8),allocatable :: accint(:)
@@ -142,6 +146,9 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	end select
 	end if
 	call bcast_hamil()
+
+	! basis set of the Hamiltonian
+	call basis_set_read(basisset,w90basis,systype,basis)
 
 	!ediel(2) = edielh
 	

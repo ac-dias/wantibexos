@@ -8,7 +8,11 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 	use hamiltonian_input_variables
 	use berry_position
 
+	use basis_set_subs, only: basis_t, basis_set_read
+	use input_variables, only: basisset
 	implicit none
+
+	type(basis_t) :: basis
 	integer :: kfirst,klast
 	logical :: root
 
@@ -120,7 +124,10 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 	end if
 	call bcast_hamil()
 
-	call berry_position_table(dft,bsecenterfile,w90basis,nvec,rvec,rlat,ovp,tau,npos,prv,pos)
+	! basis set of the Hamiltonian
+	call basis_set_read(basisset,w90basis,systype,basis)
+
+	call berry_position_table(dft,bsecenterfile,basis,w90basis,nvec,rvec,rlat,ovp,tau,npos,prv,pos)
 
 
 

@@ -18,6 +18,7 @@ FC_FLAGS := $(OMP) $(COND) $(EXTRA) -I$(BUILD_DIR)
 L_FLAGS  := $(OMP) $(LIBS) $(COND) $(EXTRA) -I$(BUILD_DIR)
 
 SUBROUTINE_NAMES := \
+    basis_set_subs \
     berry_curvature_subs \
     boltzmann_subs \
     bse_hamiltonian_io \
@@ -97,6 +98,8 @@ $(BUILD_DIR)/subprograms/bands-kpath-tool.o $(BUILD_DIR)/subprograms/tdos-tool-s
 $(BUILD_DIR)/subroutines/mpi_kdist.o: $(BUILD_DIR)/subroutines/bse_hamiltonian_io.o
 $(BUILD_DIR)/subroutines/mhkpack_subs.o: $(BUILD_DIR)/subroutines/mpi_kdist.o
 $(BUILD_DIR)/subroutines/coulomb_pot.o: $(BUILD_DIR)/subroutines/dielectric_models.o
+# every subprogram that reads the Hamiltonian reads the basis set
+$(BUILD_DIR)/subroutines/berry_curvature_subs.o $(SUBPROGRAM_OBJS): $(BUILD_DIR)/subroutines/basis_set_subs.o
 
 MAIN_SRC  := $(SRC_DIR)/wtb_main.F90
 MAIN_EXEC := $(BIN_DIR)/wtb.x
@@ -137,6 +140,13 @@ test-v2dlavg: $(BUILD_DIR)/tests/test_v2dlavg.x
 	@$(BUILD_DIR)/tests/test_v2dlavg.x
 
 $(BUILD_DIR)/tests/test_v2dlavg.x: tests/test_v2dlavg.F90 $(LIB_FILE) makefile.inc
+	@mkdir -p $(dir $@)
+	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)
+
+test-basis-set: $(BUILD_DIR)/tests/test_basis_set.x
+	@$(BUILD_DIR)/tests/test_basis_set.x
+
+$(BUILD_DIR)/tests/test_basis_set.x: tests/test_basis_set.F90 $(LIB_FILE) makefile.inc
 	@mkdir -p $(dir $@)
 	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)
 

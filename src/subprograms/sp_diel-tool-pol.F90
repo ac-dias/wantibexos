@@ -5,7 +5,11 @@ subroutine spdielrawpol(nthreads,dft,outputfolder,renorm,params,ngrid,nc,nv,ebse
 
 	use omp_lib
 	use hamiltonian_input_variables
+	use basis_set_subs, only: basis_t, basis_set_read
+	use input_variables, only: basisset
 	implicit none
+
+	type(basis_t) :: basis
 
 	integer :: i,j,erro
 	integer :: dimbse     
@@ -82,6 +86,9 @@ subroutine spdielrawpol(nthreads,dft,outputfolder,renorm,params,ngrid,nc,nv,ebse
 	ovp = 0.0
 
 	end select
+
+	! basis set of the Hamiltonian
+	call basis_set_read(basisset,w90basis,systype,basis)
 	!ediel(2) = edielh
 
 	if ( systype .eq. "NP" ) then

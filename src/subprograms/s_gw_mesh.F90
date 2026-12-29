@@ -12,7 +12,11 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	use hamiltonian_input_variables
 	use mpi_kdist
 
+	use basis_set_subs, only: basis_t, basis_set_read
+	use input_variables, only: basisset
 	implicit none
+
+	type(basis_t) :: basis
 
 	integer :: nthreads
 	character(len=70) :: outputfolder    !pasta saida
@@ -102,6 +106,9 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	end select
 	end if
 	call bcast_hamil()
+
+	! basis set of the Hamiltonian
+	call basis_set_read(basisset,w90basis,systype,basis)
 
 	if (root) then
 	write(300,*)

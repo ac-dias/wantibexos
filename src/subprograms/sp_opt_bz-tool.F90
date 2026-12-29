@@ -9,7 +9,8 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	use omp_lib
 	use hamiltonian_input_variables
 	use mpi_kdist
-	use input_variables, only: bsecenterfile
+	use input_variables, only: basisset, bsecenterfile
+	use basis_set_subs, only: basis_t, basis_set_read
 	use bse_q_optics, only: rmn_data, rmn_center_setup, rmn_destroy, rmn_dfts_dipoles, &
 		rmn_apply_q0_optical_correction
 
@@ -25,6 +26,7 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 
 	real,allocatable,dimension(:,:) :: eigv
 	real,allocatable,dimension(:,:) :: tau !DFT=S orbital centres
+	type(basis_t) :: basis
 	real,allocatable,dimension(:,:,:,:) :: dmat !DFT=S orbital dipoles (BSE_CENTER_FILE)
 	type(rmn_data) :: rmn
 	logical :: use_dmat,use_rmn,rmn_ok
@@ -139,6 +141,9 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	end select
 	end if
 	call bcast_hamil()
+
+	! basis set of the Hamiltonian
+	call basis_set_read(basisset,w90basis,systype,basis)
 	
 	!ediel(2) = edielh
 
@@ -305,7 +310,7 @@ end do
 	! DFT=S: orbital centres for the atomic-gauge optical vertex
 	allocate(tau(w90basis,3))
 	tau = 0.0
-	if (dft .eq. "S") call orbital_centres(w90basis,tau)
+	if (dft .eq. "S") tau = basis%pos
 	! BSE_CENTER_FILE, the position matrix of the basis, as in bsesolver:
 	! DFT=S: the dipoles between basis orbitals (siesta2wtb.py --rmatrix), for
 	! optdip_s; DFT=W: the -i[A,H] term of the Wannier position matrix

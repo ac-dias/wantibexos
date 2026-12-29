@@ -223,7 +223,7 @@ subroutine rmn_center_setup(filename,dft,w90basis,data,ok,message,centers)
 	! size, and with centers present (the Wannier-centre phases of the kernel)
 	! the orthonormal Wannier representation (DFT=W), whose centres are
 	! extracted. For DFT=S (no centers) the file is the position matrix of the
-	! basis, siesta2wtb.py --rmatrix, and the centres are those of basis_set-*.
+	! basis, siesta2wtb.py --rmatrix, and the centres are those of BASIS_SET.
 
 	character(len=*),intent(in) :: filename
 	character(len=1),intent(in) :: dft
@@ -238,7 +238,7 @@ subroutine rmn_center_setup(filename,dft,w90basis,data,ok,message,centers)
 	if (present(centers)) centers=0.0
 	if (dft == 'S' .and. present(centers)) then
 		message='The Wannier centres of BSE_CENTER_FILE need the orthonormal Wannier '// &
-			'representation (DFT=W); DFT=S takes its orbital centres from basis_set-*'
+			'representation (DFT=W); DFT=S takes its orbital centres from BASIS_SET'
 		return
 	end if
 	call rmn_read(filename,data,ok,message)
@@ -479,7 +479,7 @@ subroutine rmn_dfts_dipoles(data,w90basis,nvec,rvec,rlat,ovp,tau,dmat,ok,message
 	! on the lattice vectors rvec of tb-*.dat, from the position matrix
 	! r_ab(R) = <a,0|r|b,R> of the basis (siesta2wtb.py --rmatrix, read by
 	! rmn_read), with the overlap ovp and the orbital centres t (tau) of
-	! orbital_centres. optdip_s adds them to the optical vertex of optsp_s. A
+	! BASIS_SET. optdip_s adds them to the optical vertex of optsp_s. A
 	! lattice vector absent from the file must carry no overlap.
 	type(rmn_data),intent(in) :: data
 	integer,intent(in) :: w90basis,nvec

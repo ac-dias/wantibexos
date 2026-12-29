@@ -1,13 +1,15 @@
 ! the position table used by berryct2, from BSE_CENTER_FILE (the same file and checks as the optics)
 module berry_position
 	use bse_q_optics
+	use basis_set_subs, only: basis_t
 	implicit none
 contains
 
-subroutine berry_position_table(dft,filename,w90basis,nvec,rvec,rlat,ovp,tau,npos,prv,pos)
+subroutine berry_position_table(dft,filename,basis,w90basis,nvec,rvec,rlat,ovp,tau,npos,prv,pos)
 
 	character(len=1),intent(in) :: dft
 	character(len=70),intent(in) :: filename
+	type(basis_t),intent(in) :: basis
 	integer,intent(in) :: w90basis,nvec
 	real,dimension(nvec,3),intent(in) :: rvec
 	real,dimension(3,3),intent(in) :: rlat
@@ -45,7 +47,7 @@ subroutine berry_position_table(dft,filename,w90basis,nvec,rvec,rlat,ovp,tau,npo
 	end if
 
 	if (dft .eq. "S") then
-		call orbital_centres(w90basis,tau)
+		tau = basis%pos
 		allocate(dmat(nvec,w90basis,w90basis,3))
 		call rmn_dfts_dipoles(rmn,w90basis,nvec,rvec,rlat,ovp,tau,dmat,ok,message)
 		if (.not. ok) then

@@ -204,10 +204,10 @@ subroutine hamiltonian_nort_binary_read(unidade,inputfile)
 
 end subroutine hamiltonian_nort_binary_read
 
-subroutine params_header_read(inputfile,stype,scissor,fermi,rl)
+subroutine params_header_read(inputfile,stype,scissor,fermi,rl,nb)
 
 	! the header of PARAMS_FILE that the main program needs (calculation type, scissor, Fermi level, lattice vectors as
-	! the rows of rl) in either layout; the text layout is also that of DFT= "W", which has no binary layout
+	! the rows of rl, number of basis functions nb) in either layout; the text layout is also that of DFT= "W", which has no binary layout
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
 	character(len=70) :: inputfile
@@ -215,7 +215,8 @@ subroutine params_header_read(inputfile,stype,scissor,fermi,rl)
 	real :: scissor,fermi
 	real,dimension(3,3) :: rl
 	integer,parameter :: unit_hdr = 2055
-	integer :: erro,version,nb,nv
+	integer,intent(out) :: nb
+	integer :: erro,version,nv
 	character(len=8) :: magic
 	real,dimension(3,3) :: rtmp
 
@@ -235,6 +236,7 @@ subroutine params_header_read(inputfile,stype,scissor,fermi,rl)
 		read(unit_hdr,*) rl(1,1),rl(1,2),rl(1,3)
 		read(unit_hdr,*) rl(2,1),rl(2,2),rl(2,3)
 		read(unit_hdr,*) rl(3,1),rl(3,2),rl(3,3)
+		read(unit_hdr,*) nb
 	end if
 	close(unit_hdr)
 
@@ -434,6 +436,7 @@ module input_variables
 	character(len=70) :: bsehamfile
 	character(len=70) :: bsekpathcheckpointfile
 	character(len=70) :: bsecenterfile
+	character(len=70) :: basisset     !basis set of the model (basis_set_subs)
 	logical :: bsecentgrad
 	logical :: bsermatkey
 	logical :: bseff,bseffexch
@@ -626,6 +629,7 @@ subroutine input_read
 	bsehamread = .false.
 	bsehamfile = "bse_hamiltonian.bin"
 	bsecenterfile = ""
+	basisset = ""
 	bsecentgrad = .false.
 	bsermatkey = .false.
 	bseff = .false.
@@ -827,6 +831,10 @@ subroutine input_read
 	case ("BSE_HAM_FILE=")
 
 		bsehamfile = b
+
+	case ("BASIS_SET=")
+
+		basisset = b
 
 	case ("BSE_CENTER_FILE=")
 
@@ -1410,7 +1418,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
         use mpi
 #endif
 	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates, &
-				   gwcorflag,efmassalgo,projalgo,bsecenterfile,bseff,bsefffile, &
+				   gwcorflag,efmassalgo,projalgo,basisset,bsecenterfile,bseff,bsefffile, &
 				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype,bsermatkey
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
@@ -1517,6 +1525,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A11,A70)") "CALC_DATA= ", calcparms
 	write(unitout,"(A13,A70)") "PARAMS_FILE= ", params
 	write(unitout,"(A15,A6)") "PARAMS_FORMAT= ", paramsformat
+	write(unitout,"(A)") "BASIS_SET= "//trim(basisset)
 	write(unitout,"(A12,A70)") "KPATH_FILE= ", kpaths
 	write(unitout,"(A11,A70)") "KPATH_BSE= ", kpathsbse
 	write(unitout,"(A7,A70)") "ORB_W= ", orbw

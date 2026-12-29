@@ -241,7 +241,8 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 			vc = fk_vertex(est1(3),est2(3),fk_slot(est1(4),est2(4),img))
 			vv = fk_vertex(est1(2),est2(2),fk_slot(est1(4),est2(4),img))
 		 else
-		 call orbital_centres(w90basis,tau)
+		 ! DFT=S: centers has the orbital centres of BASIS_SET
+		 tau = transpose(centers)
 		 call sandwich_phase(w90basis,vbc1,sk,skp,vbc2,kpt1-kpt2i,tau,vc)
 		 ! hole vertex <v k2|v k1> = conjg(<v k1|v k2>)
 		 call sandwich_phase(w90basis,vbv1,sk,skp,vbv2,kpt1-kpt2i,tau,vv)
@@ -1212,53 +1213,6 @@ subroutine bse_qfold_check(mfold,rlat,use_ff)
 
 end subroutine bse_qfold_check
 
-
-subroutine orbital_centres(w90basis,tau)
-
-	implicit none
-
-	integer,intent(in) :: w90basis
-	real,dimension(w90basis,3),intent(out) :: tau
-	real,allocatable,dimension(:,:),save :: centres
-	logical,save :: ready = .false.
-	character(len=13),dimension(4),parameter :: files = (/ 'basis_set-NP ', &
-		'basis_set-sp ','basis_set-nc ','basis_set-soc' /)
-	character(len=16) :: species
-	integer :: i,f,idx,erro
-	real :: x,y,z
-
-	! Orbital centres (Angstrom) of the DFT=S basis in tb-NP.dat order, for
-	! the atomic-gauge vertices of matrizelbse and matrizelbsekq. Read once,
-	! from the basis_set-* file utils/siesta2wtb.py writes with tb-*.dat,
-	! in the run directory. Without one they are zero: the old
-	! lattice-gauge vertices, with a warning.
-	!$omp critical (orbital_centres_load)
-	if (.not. ready) then
-		allocate(centres(w90basis,3))
-		centres = 0.0
-		do f=1,size(files)
-			open(unit=977,file=trim(files(f)),status='old',action='read',iostat=erro)
-			if (erro /= 0) cycle
-			read(977,*,iostat=erro)
-			do i=1,w90basis
-				if (erro == 0) read(977,*,iostat=erro) idx,species,x,y,z
-				if (erro == 0) centres(i,:) = (/x,y,z/)
-			end do
-			close(977)
-			if (erro == 0) then
-				write(*,'(2A)') ' DFT=S BSE: orbital centres from ',trim(files(f))
-				exit
-			end if
-			centres = 0.0
-		end do
-		if (erro /= 0) write(*,'(A)') ' WARNING: DFT=S BSE without a basis_set-* file:'// &
-			' orbital centres set to zero, C3 symmetry is not preserved'
-		ready = .true.
-	end if
-	!$omp end critical (orbital_centres_load)
-	tau = centres
-
-end subroutine orbital_centres
 
 
 ! Diagonalisation of the BSE Hamiltonian by one process, BSE_ALGO= cheev, cheevr, cheevx or cheevd.
