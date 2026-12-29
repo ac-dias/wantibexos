@@ -504,6 +504,7 @@ module input_variables
 	logical :: gwcorflag !GW_COR=
 	character(len=16) :: efmassalgo !EF_MASS_ALGO= an or num
 	character(len=16) :: projalgo !PROJ_ALGO= lowdin or mulliken
+	integer :: lorbit !LORBIT= projected DOS and fatbands: 0 none, 1 species and l, 2 species and orbital, 3 atom and orbital
 	
 	integer :: nomega
 	real :: omegamax
@@ -729,6 +730,7 @@ subroutine input_read
 	gwcorflag = .false.
 	efmassalgo = "an"
 	projalgo = "lowdin"
+	lorbit = 0
 	selfxonly = .false.
 	nocponly = .false.
 	
@@ -888,6 +890,11 @@ subroutine input_read
 
 		read(b,*) projalgo
 		if (projalgo .ne. "lowdin" .and. projalgo .ne. "mulliken") stop "PROJ_ALGO= must be lowdin or mulliken"
+
+	case ("LORBIT=")
+
+		read(b,*) lorbit
+		if (lorbit .lt. 0 .or. lorbit .gt. 3) stop "LORBIT= must be 0, 1, 2 or 3"
 
 	case ("EF_MASS_ALGO=")
 
@@ -1395,7 +1402,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
         use mpi
 #endif
 	use input_variables, only: lorbtxt,tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates, &
-				   gwcorflag,efmassalgo,projalgo,basisset,bsecenterfile,bseff,bsefffile, &
+				   gwcorflag,efmassalgo,projalgo,lorbit,basisset,bsecenterfile,bseff,bsefffile, &
 				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
@@ -1555,6 +1562,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A7,I0)") "NEDOS= ", int(numdos)
 	write(unitout,"(A7,G0.7)") "SIGMA= ", sme
 	write(unitout,"(A)") "PROJ_ALGO= "//trim(projalgo)	
+	write(unitout,"(A8,I0)") "LORBIT= ",lorbit
 	write(unitout,*)
 	write(unitout,*) "BSE/OPTICAL PROPERTIES"
 	write(unitout,*)

@@ -49,10 +49,29 @@ The basis set must come from the current `wtb_interfaces` (orbitals with the sig
 names). For a Wannier90 model `log.dat` warns that the localization (`num_iter` > 0) can
 mix the orbitals, and L may then be wrong.
 
+Projected DOS and fatbands
+--------------------------
+
+`LORBIT=` projects the DOS (`DOS= T`) and the bands (`BANDS= T`) on the orbitals of `BASIS_SET=`:
+
+- `LORBIT= 0` (default): off;
+- `LORBIT= 1`: per species, on s, p, d, f;
+- `LORBIT= 2`: per species, on each orbital (s, py, pz, px, dxy, ...);
+- `LORBIT= 3`: per atom, on each orbital; atoms are numbered in the order of the basis set.
+
+It writes `pdos_X.dat` (`energy`, on the grid of `dos.dat`) and `fatbands_X.dat` (`k-path energy`, in the
+blocks of `bands.dat`), X = `Mo` or, per atom, `Mo_1`. The first projection is the total of the species
+or atom; the header names the columns. Functions of the same orbital (several zetas) are added. Spin up
+and down are added with SOC and separated (`_up`, `_dn`) in a `SP` model; the spin down PDOS is negative,
+as in `dos.dat`. The projections add up to the total DOS and to 1 in each band.
+
+With `DFT=S` the projection is that of `PROJ_ALGO=`: `lowdin` (default) or `mulliken`. `ORB_W=` still gives
+one projection with weights chosen by hand. The warning about Wannier90 models above also holds here.
+
 Bands, DOS, Boltzmann and Berry curvature under MPI
 ---------------------------------------------------
 
-`BANDS=`, `DOS=` (with `SPIN_TXT=` and `LORB_TXT=`), `BOLTZ=`, `BERRY=`, `BERRY_BZ=` and `OPT_BZ=` divide their k points between the MPI ranks; rank 0 writes the
+`BANDS=`, `DOS=` (with `SPIN_TXT=`, `LORB_TXT=` and `LORBIT=`), `BOLTZ=`, `BERRY=`, `BERRY_BZ=` and `OPT_BZ=` divide their k points between the MPI ranks; rank 0 writes the
 files. `EM_TENSOR=` has no loop worth sharing and runs on rank 0. `NTHREADS=` is the number of threads of each
 rank, so keep ranks times `NTHREADS` within the allocated cores, and let each rank use its cores (for example
 `I_MPI_PIN_DOMAIN=omp`).

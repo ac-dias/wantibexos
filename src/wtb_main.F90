@@ -218,6 +218,11 @@ use bse_q_optics, only: rmn_check_centres
 	 end if
 	end if
 
+	if (lorbit > 0 .and. Node == 0 .and. .not. (doscalc .or. bandscalc)) then
+	 write(2077,*) "WARNING: LORBIT= has no effect, set DOS= T and/or BANDS= T"
+	 call flush(2077)
+	end if
+
 	if (lorbtxt) then
 	 !the orbital angular momentum texture is calculated inside dostool
 	 if (Node == 0) then

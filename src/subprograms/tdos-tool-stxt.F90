@@ -7,7 +7,8 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	use omp_lib
 	use hamiltonian_input_variables
 	use mpi_kdist
-	use input_variables, only: projalgo
+	use input_variables, only: projalgo,lorbit
+	use lorbit_subs
 
 	use basis_set_subs, only: basis_t, basis_set_read, basis_w90_warning
 	use input_variables, only: basisset
@@ -16,6 +17,10 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	type(basis_t) :: basis
 	integer :: kfirst,klast
 	logical :: root
+	type(lorbit_t) :: chan
+	! shortcut: LORBIT= weights of all the states of the rank in memory, use a second k loop if they do not fit
+	real,allocatable,dimension(:,:) :: pres !(channel,state)
+	real,allocatable,dimension(:) :: wbasis
 	real(kind=8),allocatable :: accint(:)
 
 	real,allocatable,dimension(:) :: gwcor !G0W0 correction per band
@@ -149,7 +154,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 	! basis set of the Hamiltonian
 	call basis_set_read(basisset,w90basis,systype,basis)
-	if (root .and. lorbtxt .and. dft .ne. "S") call basis_w90_warning(params,basis,2077)
+	if (root .and. (lorbtxt .or. lorbit > 0) .and. dft .ne. "S") call basis_w90_warning(params,basis,2077)
 
 	!ediel(2) = edielh
 	
@@ -221,6 +226,11 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	ndim=(klast-kfirst+1)*w90basis
 	
 	allocate(res(ndim,5))
+	allocate(wbasis(w90basis))
+	if (lorbit > 0) then
+		call lorbit_channels(lorbit,systype,basis,chan)
+		allocate(pres(chan%nch,ndim))
+	end if
 	allocate(nocpj(ngkpt))
 	allocate(ebands(w90basis,ngkpt))
 	
@@ -247,7 +257,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	call gwcor_read(outputfolder,w90basis,gwcor,"DOS")
 
 	!$omp parallel do default(shared) &
-	!$omp& private(j,i,kx,ky,kz,eigv,autovetores,ovptb,spinx,spiny,spinz,lorbx,lorby,lorbz,cup,cdown,tdos,wdos,proj) &
+	!$omp& private(j,i,kx,ky,kz,eigv,autovetores,ovptb,spinx,spiny,spinz,lorbx,lorby,lorbz,cup,cdown,tdos,wdos,proj,wbasis) &
 	!$omp& reduction(min:edos0) reduction(max:edosf)
 	do j=kfirst,klast
 
@@ -352,6 +362,11 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 			res3(j,i,2) = real(lorby)
 			res3(j,i,3) = real(lorbz)
 
+			end if
+
+			if (lorbit > 0) then
+				call orbital_weights(w90basis,dft,autovetores(i,:),proj,lowdinproj,wbasis)
+				call lorbit_sum(chan,wbasis,pres(:,i+(j-kfirst)*w90basis))
 			end if
 
 
@@ -478,6 +493,8 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	
 	end do
 
+	if (lorbit > 0) call pdos_write()
+
 	deallocate(rvec,hopmatrices,ihopmatrices,ffactor)
 	deallocate(ovp,ovptb)
 
@@ -527,5 +544,43 @@ contains
 	end do
 
 	end subroutine texture_write
+
+	! LORBIT=: one file per species or atom, on the energy grid of dos.dat; spin down is negative as there
+	subroutine pdos_write()
+
+	real(kind=8),allocatable,dimension(:,:) :: pdos
+	real,external :: gaussian
+	integer :: ie,is,ig,unitout
+
+	allocate(pdos(chan%nch,int(numdos)))
+	pdos = 0.0d0
+
+	! each Gaussian is calculated once for all the channels, and neglected beyond 6 sigma (1e-8 of its maximum)
+	!$omp parallel do default(shared) private(ie,is)
+	do ie=1,int(numdos)
+		do is=1,ndim
+			if (abs(en(ie)-res(is,1)) > 6.0*sme) cycle
+			pdos(:,ie) = pdos(:,ie)+gaussian(en(ie)-res(is,1),sme)*pres(:,is)
+		end do
+	end do
+	!$omp end parallel do
+	call kdist_sum_d(pdos,size(pdos))
+	pdos = pdos*spinf/(dble(ngrid(1))*dble(ngrid(2))*dble(ngrid(3)))
+
+	if (.not. root) return
+
+	do is=1,chan%nch
+		if (chan%down(is)) pdos(is,:) = -pdos(is,:)
+	end do
+
+	do ig=1,chan%ngroups
+		call lorbit_open(chan,ig,trim(outputfolder)//'pdos_','energy',unitout)
+		do ie=1,int(numdos)
+			write(unitout,"(F15.4,*(F15.6))") en(ie),pdos(chan%gfirst(ig):chan%gfirst(ig+1)-1,ie)
+		end do
+		close(unitout)
+	end do
+
+	end subroutine pdos_write
 
 end subroutine dostool

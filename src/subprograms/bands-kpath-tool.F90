@@ -8,7 +8,8 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	use omp_lib
 	use mpi_kdist
 	use hamiltonian_input_variables
-	use input_variables, only: projalgo
+	use input_variables, only: projalgo,lorbit
+	use lorbit_subs
 	use basis_set_subs, only: basis_t, basis_set_read, basis_w90_warning
 	use input_variables, only: basisset
 	implicit none
@@ -27,6 +28,9 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	real,allocatable,dimension(:,:,:) :: ebands
 	real,allocatable,dimension(:,:,:) :: lbands !<L>: (band,k,xyz)
 	logical :: lorb
+	type(lorbit_t) :: chan
+	real,allocatable,dimension(:,:,:) :: pbands !LORBIT= weights: (channel,band,k)
+	real,allocatable,dimension(:) :: wbasis
 	character(len=100) :: message
 
 	complex,allocatable,dimension(:,:) :: autovetores
@@ -208,6 +212,12 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	allocate(lbands(w90basis,((nks/2)*nkpts),3))
 	ebands=0.0
 	lbands=0.0
+	allocate(wbasis(w90basis))
+	if (lorbit > 0) then
+		call lorbit_channels(lorbit,systype,basis,chan)
+		allocate(pbands(chan%nch,w90basis,(nks/2)*nkpts))
+		pbands = 0.0
+	end if
 	nocpj=0
 	call kdist_range((nks/2)*nkpts,kfirst,klast)
 	
@@ -221,7 +231,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	
 	allocate(gwcor(w90basis))
 	call gwcor_read(outputfolder,w90basis,gwcor,"band structure")
-	!$omp parallel do default(shared) private(j,i,kp,kx,ky,kz,eigv,autovetores,ovptb,spx,spy,spz,lox,loy,loz,lco,proj)	
+	!$omp parallel do default(shared) private(j,i,kp,kx,ky,kz,eigv,autovetores,ovptb,spx,spy,spz,lox,loy,loz,lco,proj,wbasis)	
 	do j=kfirst,klast
 
 	        kp= kpts(j,1)
@@ -284,6 +294,11 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 				lbands(i,j,3) = real(loz)
 			end if
 
+			if (lorbit > 0) then
+				call orbital_weights(w90basis,dft,autovetores(i,:),proj,lowdinproj,wbasis)
+				call lorbit_sum(chan,wbasis,pbands(:,i,j))
+			end if
+
 		end do		 
 		     
 		
@@ -318,6 +333,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	! each rank filled its own block of k points, the rest is zero
 	call kdist_sum_r(ebands,size(ebands))
 	call kdist_sum_r(lbands,size(lbands))
+	if (lorbit > 0) call kdist_sum_r(pbands,size(pbands))
 	call kdist_sum_i(nocpj,size(nocpj))
 	
 	
@@ -393,6 +409,8 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 		call bands_write('bands_j.dat','<lx>+<sx>/2 <ly>+<sy>/2 <lz>+<sz>/2',lbands)
 	end if
 
+	if (root .and. lorbit > 0) call fatbands_write()
+
 	deallocate(rvec,hopmatrices,ihopmatrices,ffactor)
 	
 	!if (dft .eq. "S") then
@@ -445,5 +463,25 @@ contains
 	close(unitout)
 
 	end subroutine bands_write
+
+	! LORBIT=: one file per species or atom, in the blocks of bands.dat
+	subroutine fatbands_write()
+
+	integer :: ig,ib,ik,unitout
+
+	do ig=1,chan%ngroups
+		call lorbit_open(chan,ig,trim(outputfolder)//'fatbands_','k-path energy',unitout)
+		do ib=1,w90basis
+			write(unitout,*) "#band",ib
+			do ik=1,size(pbands,3)
+				write(unitout,"(1E20.8,1F20.8,*(F12.6))") ebands(ib,ik,1),ebands(ib,ik,2),&
+					pbands(chan%gfirst(ig):chan%gfirst(ig+1)-1,ib,ik)
+			end do
+			write(unitout,*)
+		end do
+		close(unitout)
+	end do
+
+	end subroutine fatbands_write
 
 end subroutine bandstool

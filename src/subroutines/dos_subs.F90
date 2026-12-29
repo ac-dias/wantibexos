@@ -223,49 +223,38 @@ subroutine layercont(w90basis,dft,wf,orbweight,ovptb,lowdin,lc)
 	integer :: w90basis
 	complex,dimension(w90basis) :: wf
 	logical :: lowdin !ovptb holds S(k)^1/2 instead of S(k)
-	real,dimension(w90basis) :: orbweight 
-	integer :: i,j
-
-	complex :: lcaux
+	real,dimension(w90basis) :: orbweight,w
 	real :: lc
 	character(len=1) :: dft	
 	complex,dimension(w90basis,w90basis) :: ovptb
 
-
-	select case (dft)
-	
-	
-	case ("S")
-
-	 if (lowdin) then
-	  !Lowdin projection: sum_i w_i |(S^1/2 c)_i|^2
-	  lc = sum(orbweight*abs(matmul(ovptb,wf))**2)
-	 else
-	  !Mulliken projection: sum_i w_i Re[c_i^* (S c)_i]
-	  lc = sum(orbweight*real(conjg(wf)*matmul(ovptb,wf)))
-	 end if
-	 !in both, complementary weights add up to 1. wf is not modified: spinvl uses it afterwards
-
-
-	case default
-	
-
-	 lcaux = 0.0
-
-
-
-	 do i=1,w90basis
-
-		lcaux = wf(i)*orbweight(i)*conjg(wf(i))+lcaux
-
-	 end do	
-
-
-	 lc  = real(lcaux)
-
-	end select
+	call orbital_weights(w90basis,dft,wf,ovptb,lowdin,w)
+	lc = sum(orbweight*w)
 
 end subroutine
+
+subroutine orbital_weights(w90basis,dft,wf,ovptb,lowdin,w) !weight of each basis function in wf, they add up to 1
+
+	implicit none
+
+	integer :: w90basis
+	complex,dimension(w90basis) :: wf !not modified: spinvl uses it afterwards
+	logical :: lowdin !ovptb holds S(k)^1/2 instead of S(k)
+	real,dimension(w90basis) :: w
+	character(len=1) :: dft	
+	complex,dimension(w90basis,w90basis) :: ovptb
+
+	if (dft .ne. "S") then
+	 w = real(wf*conjg(wf))
+	else if (lowdin) then
+	 !Lowdin projection: |(S^1/2 c)_i|^2
+	 w = abs(matmul(ovptb,wf))**2
+	else
+	 !Mulliken projection: Re[c_i^* (S c)_i]
+	 w = real(conjg(wf)*matmul(ovptb,wf))
+	end if
+
+end subroutine orbital_weights
 
 subroutine overlap_sqrt(w90basis,s,shalf) !shalf = S^1/2, S hermitian positive definite
 

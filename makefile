@@ -45,6 +45,7 @@ SUBROUTINE_NAMES := \
     optics \
     spin_txt_subs \
     L_orb_txt_subs \
+    lorbit_subs \
     emission_subs \
     coulomb_pot_gw \
     gw_subs \
@@ -100,8 +101,9 @@ $(BUILD_DIR)/subroutines/mpi_kdist.o: $(BUILD_DIR)/subroutines/bse_hamiltonian_i
 $(BUILD_DIR)/subroutines/mhkpack_subs.o: $(BUILD_DIR)/subroutines/mpi_kdist.o
 $(BUILD_DIR)/subroutines/coulomb_pot.o: $(BUILD_DIR)/subroutines/dielectric_models.o
 # every subprogram that reads the Hamiltonian reads the basis set
-$(BUILD_DIR)/subroutines/berry_curvature_subs.o $(BUILD_DIR)/subroutines/L_orb_txt_subs.o $(SUBPROGRAM_OBJS): \
+$(BUILD_DIR)/subroutines/berry_curvature_subs.o $(BUILD_DIR)/subroutines/L_orb_txt_subs.o $(BUILD_DIR)/subroutines/lorbit_subs.o $(SUBPROGRAM_OBJS): \
     $(BUILD_DIR)/subroutines/basis_set_subs.o
+$(BUILD_DIR)/subprograms/bands-kpath-tool.o $(BUILD_DIR)/subprograms/tdos-tool-stxt.o: $(BUILD_DIR)/subroutines/lorbit_subs.o
 
 MAIN_SRC  := $(SRC_DIR)/wtb_main.F90
 MAIN_EXEC := $(BIN_DIR)/wtb.x
@@ -156,6 +158,13 @@ test-l-orb: $(BUILD_DIR)/tests/test_l_orb.x
 	@$(BUILD_DIR)/tests/test_l_orb.x
 
 $(BUILD_DIR)/tests/test_l_orb.x: tests/test_l_orb.F90 $(LIB_FILE) makefile.inc
+	@mkdir -p $(dir $@)
+	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)
+
+test-lorbit: $(BUILD_DIR)/tests/test_lorbit.x
+	@$(BUILD_DIR)/tests/test_lorbit.x
+
+$(BUILD_DIR)/tests/test_lorbit.x: tests/test_lorbit.F90 $(LIB_FILE) makefile.inc
 	@mkdir -p $(dir $@)
 	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)
 
