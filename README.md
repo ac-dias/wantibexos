@@ -886,7 +886,8 @@ Before the build the run also tests the symmetry that the whole construction res
 $H_{\tilde a\tilde b}=H_{ab}^{*}$ for the kernel (deviation, relative to $1+|H|$, in `log_bse_optics.dat`; above $10^{-4}$ the run
 stops). A Coulomb potential or a form-factor model that is not even in $\mathbf q$ would fail it instead of giving wrong
 spectra. All the potentials of `COULOMB_POT` pass it, and agree with the complex solver (energies to $10^{-4}$ eV), on the
-generated test models with and without SOC (`V1D`, `V1DL` only with one OpenMP thread, see the note on thread safety below).
+generated test models with and without SOC (before the thread fix of `V1D` and `V1DL` described below).
+`make test-v1d` checks `V1D` and `V1DL` against tabulated values and between 1 and 8 threads.
 `make test-v1dt` checks the Bessel function arguments and the transverse integral for `V1DT`.
 
 ### Spin-orbit coupling (time reversal with $T^2=-1$)
@@ -929,9 +930,9 @@ $H(\mathbf R)U=UH(\mathbf R)^{*}$; it would also give the complex-gauge Wannier 
 limits above. The real basis does not need the bands to be non-degenerate: it needs the window not to cut a Kramers doublet
 at a self-conjugate point.
 
-**Thread safety of the 1D potentials.** `COULOMB_POT= V1D` and `V1DL` call an exponential-integral routine that is not
-thread-safe: with `NTHREADS > 1` two identical runs give exciton energies that differ by about 1 eV, with `BSE_REAL= F` as well.
-Use `NTHREADS= 1` (and `OMP_NUM_THREADS=1`) with these two potentials.
+**Threads and the 1D potentials.** `COULOMB_POT= V1D` and `V1DL` run with any `NTHREADS`. Before December 2026 their
+exponential integral shared its arguments between the threads: energies obtained with these two potentials and
+`NTHREADS > 1` were wrong by up to about 1 eV and changed from run to run, and should be calculated again.
 
 Measured with a `-O1 -fcheck=all` build, serial `cheevd`, 4 threads (the real build and diagonalization are `SSYEVD`; the
 spectra of both paths agree to $10^{-4}$ relative, the energies of all states to $1.5\times10^{-4}$ eV, single precision):

@@ -1583,7 +1583,7 @@ function v1d(kpt1,kpt2,ngrid,rlat,lc,tolr)
   	
     	z = CMPLX(1.0_dp, 1.0_dp, KIND=dp)  ! argumento complexo do ponto da funcao
   	n = 1                               ! oprdem da funcao que oce vai avaliar
-  	kode = 1                            ! KODE diz se tu vai querer a funcao no ponto ou exp(-z) * funcao no ponto
+  	kode = 2                            ! KODE=2 devolve exp(z)*E1(z): o produto fora da rotina estoura para (lc*q)^2 > 709
   	tol = 1.0e-12_dp                    ! Aqui eh a tolerancia para as integrais		
 	
 	res1 = 0.0
@@ -1608,7 +1608,7 @@ function v1d(kpt1,kpt2,ngrid,rlat,lc,tolr)
 				
 		aux1 = cic/(2.0*pi)
 		
-		v1d = -aux1*exp(arg)*res1*vbz
+		v1d = -aux1*res1*vbz
 	
 	end if
 	
@@ -1644,7 +1644,7 @@ function v1diel(kpt1,kpt2,ngrid,rlat,lc,ediel,tolr)
   	
     	z = CMPLX(1.0_dp, 1.0_dp, KIND=dp)  ! argumento complexo do ponto da funcao
   	n = 1                               ! oprdem da funcao que oce vai avaliar
-  	kode = 1                            ! KODE diz se tu vai querer a funcao no ponto ou exp(-z) * funcao no ponto
+  	kode = 2                            ! KODE=2 devolve exp(z)*E1(z): o produto fora da rotina estoura para (lc*q)^2 > 709
   	tol = 1.0e-12_dp                    ! Aqui eh a tolerancia para as integrais	
 	
 	vbz= 1./((ngrid(1)*ngrid(2)*ngrid(3))*(rlat(1,1)))
@@ -1669,7 +1669,7 @@ function v1diel(kpt1,kpt2,ngrid,rlat,lc,ediel,tolr)
 		
 		aux1 = cic/(2.0*pi*ediel(2))
 		
-		v1diel = -aux1*exp(arg)*res1*vbz
+		v1diel = -aux1*res1*vbz
 	
 	end if
 	

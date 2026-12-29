@@ -11,6 +11,8 @@ INTEGER, PARAMETER  :: dp = SELECTED_REAL_KIND(12, 60)
 ! COMMON /qad/ fnm, gln, x, y, iflag
 REAL (dp), SAVE  :: fnm, gln, x, y
 INTEGER, SAVE    :: iflag
+! each thread integrates its own argument: V1D and V1DL are called inside parallel loops
+!$omp threadprivate(fnm, gln, x, y, iflag)
 PRIVATE
 PUBLIC  :: cexint, cexqad
 
@@ -214,6 +216,7 @@ REAL (dp)  :: aa(30), ae, anib, area, c, ce, ee, ef, eps, est, gl, glr,  &
               gr(30), hh(30), tol, vl(30), vr
 INTEGER, PARAMETER    :: nlmn = 1, kmx = 5000, kml = 6
 INTEGER, SAVE         :: icall = 0
+!$omp threadprivate(icall)
 REAL (dp), PARAMETER  :: sq2 = 1.41421356_dp
 
 !     INITIALIZE
