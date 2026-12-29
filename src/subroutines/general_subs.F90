@@ -1,58 +1,50 @@
 subroutine gapfinder(w90basis,ngkpt,nocpj,ebands,kptcbm,kptvbm,kptgap,gapdir,cbm,vbm) !subroutine to find direct and indirect bandgap
 
+	! kptcbm, kptvbm, kptgap = 0: no k point has an empty band, an occupied band, or both (metal, or Fermi level outside the bands)
 	implicit none
-	integer :: i,j
+	integer :: j
 	integer :: w90basis,ngkpt
 	real :: ebands(w90basis,ngkpt) 
 	integer :: kptcbm,kptvbm,kptgap
 	real:: gapdir,cbm,vbm
 	integer,dimension(ngkpt) :: nocpj
-	
-	
-	
+	logical :: occupied,empty
+
 	!searching CBM and VBM
 	cbm= 500
 	vbm= -500
 	gapdir= 500
 	kptvbm= 0
 	kptcbm= 0
+	kptgap= 0
 
 	do j=1,ngkpt
-	
-	
-		if (ebands(nocpj(j),j) .gt. vbm ) then
-		
-			vbm = ebands(nocpj(j),j)
-			kptvbm = j
-		
-		else
-			continue
+
+		occupied = nocpj(j) .ge. 1
+		empty = nocpj(j) .lt. w90basis
+
+		if (occupied) then
+			if (ebands(nocpj(j),j) .gt. vbm ) then
+				vbm = ebands(nocpj(j),j)
+				kptvbm = j
+			end if
 		end if
-		
-		
-		if (ebands(nocpj(j)+1,j) .lt. cbm ) then
-		
-			cbm = ebands(nocpj(j)+1,j)
-			kptcbm = j
-		
-		else
-			continue
-		end if		
-		
-		
-		if ( (ebands(nocpj(j)+1,j)-ebands(nocpj(j),j)) .lt. gapdir ) then
-		
-			gapdir = ebands(nocpj(j)+1,j)-ebands(nocpj(j),j)
-			kptgap = j
-		
-		else
-			continue
-		end if						
-	
-	
+
+		if (empty) then
+			if (ebands(nocpj(j)+1,j) .lt. cbm ) then
+				cbm = ebands(nocpj(j)+1,j)
+				kptcbm = j
+			end if
+		end if
+
+		if (occupied .and. empty) then
+			if ( (ebands(nocpj(j)+1,j)-ebands(nocpj(j),j)) .lt. gapdir ) then
+				gapdir = ebands(nocpj(j)+1,j)-ebands(nocpj(j),j)
+				kptgap = j
+			end if
+		end if
+
 	end do
-
-
 
 end subroutine gapfinder
 

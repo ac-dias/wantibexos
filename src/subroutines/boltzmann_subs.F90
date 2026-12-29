@@ -323,14 +323,13 @@ end subroutine sigmas
 
 
 
-subroutine tdf(systype,rlat,w90basis,nk,eigenvalues,nocpk,sme,energy,elft,hlft,vx,vy,vz,tij) !transport distribution function in 1/(angstrom * s * eV)
+subroutine tdf(systype,rlat,w90basis,nk,eigenvalues,sme,energy,elft,hlft,vx,vy,vz,tij) !transport distribution function in 1/(angstrom * s * eV)
 
 	implicit none 
 	
 	integer :: i,j
 	integer :: w90basis,nk
 	real :: sme,energy
-	integer,dimension(nk) :: nocpk
 	real,dimension(nk,w90basis) :: eigenvalues
 	real,dimension(3,3) :: rlat
 	real :: ehlft

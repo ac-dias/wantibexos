@@ -570,7 +570,6 @@ subroutine spoptics(nthreads,dft,outputfolder,ngrid,nc,nv, &
 
 
 
-	close(300)
 	close(301)
 	close(303)	
 	

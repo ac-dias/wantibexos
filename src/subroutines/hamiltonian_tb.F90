@@ -223,6 +223,8 @@ subroutine eigsys(nthread,dft,systype,scs,exc,nocp,ffactor,kx,ky,kz,w90basis,nve
 		
 		else
 
+		nocp = w90basis !no band above the Fermi level at this k point: all of them are occupied
+
 		do i=1,w90basis
 
 			if (energias(i) .gt. 0.0 ) then

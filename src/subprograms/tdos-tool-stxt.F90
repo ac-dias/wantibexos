@@ -388,11 +388,14 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	call gapfinder(w90basis,ngkpt,nocpj,ebands,nkc,nkv,nkgap,gap,cbm,vbm)
 	
 	if (root) then
-		write(500,*) "2"
+		write(500,"(1X,I0)") count((/nkv,nkc/) .gt. 0)
 		write(500,*) "C"	
-		write(500,"(3E18.8,I7,1F18.8)") kpts(nkv,1),kpts(nkv,2),kpts(nkv,3),nocpj(nkv),vbm
-		write(500,"(3E18.8,I7,1F18.8)") kpts(nkc,1),kpts(nkc,2),kpts(nkc,3),nocpj(nkc)+1,cbm
+		if (nkv .gt. 0) write(500,"(3E18.8,I7,1F18.8)") kpts(nkv,1),kpts(nkv,2),kpts(nkv,3),nocpj(nkv),vbm
+		if (nkc .gt. 0) write(500,"(3E18.8,I7,1F18.8)") kpts(nkc,1),kpts(nkc,2),kpts(nkc,3),nocpj(nkc)+1,cbm
 
+		if (min(nkc,nkv,nkgap) .eq. 0) then
+		write(501,*) 'no band gap: no k point has both an occupied and an empty band (check the Fermi level, FERMI_SHIFT= and NOCPF=)'
+		else
 		write(501,*) "fundamental band gap (eV):",cbm-vbm
 		write(501,*) "direct band gap (eV):",gap
 		write(501,*)
@@ -405,6 +408,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 		write(501,*)		 
 		write(501,*)"kpoint direct band gap"
 		write(501,"(3E18.8)")kpts(nkgap,1),kpts(nkgap,2),kpts(nkgap,3)
+		end if
 	end if
 	
 	if (root .and. spintxt) call texture_write('spin_texture_band_','<sx> <sy> <sz>',res2)

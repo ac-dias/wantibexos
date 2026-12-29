@@ -310,7 +310,7 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
    	 enint(i) = e0 + (ef-e0)*((real(i)-1.0)/(real(nsteps)-1.0))   
    	
    	if (klast .ge. kfirst) then
-   	call tdf(systype,rlat,w90basis,klast-kfirst+1,autovalores,nocpj(i),smeboltz,enint(i),elft,hlft,elvel(:,:,1),&
+   	call tdf(systype,rlat,w90basis,klast-kfirst+1,autovalores,smeboltz,enint(i),elft,hlft,elvel(:,:,1),&
    	          elvel(:,:,2),elvel(:,:,3),tdfres(i,:))
    	! tdf divides by the number of k points it receives
    	tdfres(i,:) = tdfres(i,:)*(real(klast-kfirst+1)/real(ngkpt))

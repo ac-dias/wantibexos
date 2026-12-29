@@ -56,7 +56,7 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	real,allocatable,dimension(:,:) :: qauxv !(nqpts*npath,4) 
 
-	integer:: counter,c,v,i,j,f,l,h,erro,i2,k
+	integer:: c,v,i,j,f,l,h,erro,i2,k
 
 	complex:: matrizelbsekqtemp
 
@@ -514,7 +514,6 @@ subroutine bsebndstemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		call flush(300)
 	end if
 
-	counter=counter-1 !numero total de estados para equação bse
 
 	allocate(qpt(ngkpt,3))
 	nstates = dimbse

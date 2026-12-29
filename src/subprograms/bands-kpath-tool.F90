@@ -339,22 +339,23 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	
 	!write(*,*) "autovetores e autovalores"
 	
-	if (root) then
-		write(500,*) "2"
-		write(500,*) "C"
-	end if
 	
 
 	
 	call gapfinder(w90basis,((nks/2)*nkpts),nocpj,ebands(:,:,2),nkc,nkv,nkgap,gap,cbm,vbm)
 
 	if (root) then
-		write(500,"(3E18.8,I7,1F18.8)") kpts(nkv,2),kpts(nkv,3),kpts(nkv,4),nocpj(nkv),vbm
-		write(500,"(3E18.8,I7,1F18.8)") kpts(nkc,2),kpts(nkc,3),kpts(nkc,4),nocpj(nkc)+1,cbm
+		write(500,"(1X,I0)") count((/nkv,nkc/) .gt. 0)
+		write(500,*) "C"
+		if (nkv .gt. 0) write(500,"(3E18.8,I7,1F18.8)") kpts(nkv,2),kpts(nkv,3),kpts(nkv,4),nocpj(nkv),vbm
+		if (nkc .gt. 0) write(500,"(3E18.8,I7,1F18.8)") kpts(nkc,2),kpts(nkc,3),kpts(nkc,4),nocpj(nkc)+1,cbm
 	end if
 	
 	
 	if (root) then
+		if (min(nkc,nkv,nkgap) .eq. 0) then
+		write(501,*) 'no band gap: no k point has both an occupied and an empty band (check the Fermi level, FERMI_SHIFT= and NOCPF=)'
+		else
 		write(501,*) "fundamental band gap (eV):",cbm-vbm
 		write(501,*) "direct band gap (eV):",gap
 		write(501,*)
@@ -367,6 +368,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 		write(501,*)		 
 		write(501,*)"kpoint direct band gap"
 		write(501,"(3E18.8)")kpts(nkgap,2),kpts(nkgap,3),kpts(nkgap,4)
+		end if
 	end if
 
 

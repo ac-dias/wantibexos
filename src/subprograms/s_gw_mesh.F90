@@ -202,6 +202,9 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	if (root) then
 	write(300,*)"Eigenvalues and Eigenvectors in k-mesh calculated"
 	write(300,*)
+	if (min(nkc,nkv,nkgap) .eq. 0) then
+	write(300,*) 'no band gap: no k point has both an occupied and an empty band (check the Fermi level, FERMI_SHIFT= and NOCPF=)'
+	else
 	write(300,*) "TB fundamental band gap (eV):",cbm-vbm
 	write(300,*) "TB direct band gap (eV):",gap
 	write(300,*)
@@ -213,6 +216,7 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	write(300,*)
 	write(300,*)"TB kpoint direct band gap"
 	write(300,"(3E18.8)")kpt(nkgap,1),kpt(nkgap,2),kpt(nkgap,3)
+	end if
 	call flush(300)
 	end if
 
@@ -622,6 +626,9 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	
 	call gapfinder(w90basis,nkpt,nocpk,encoravg,nkc,nkv,nkgap,gap,cbm,vbm)
 	
+	if (min(nkc,nkv,nkgap) .eq. 0) then
+	write(300,*) 'no band gap: no k point has both an occupied and an empty band (check the Fermi level, FERMI_SHIFT= and NOCPF=)'
+	else
 	write(300,*) "G0W0 QP avg fundamental band gap (eV):",cbm-vbm
 	write(300,*) "G0W0 QP avg direct band gap (eV):",gap
 	write(300,*)
@@ -634,6 +641,7 @@ subroutine sgw_mesh(nthreads,outputfolder,ngrid,smegw,ktolgw,params,edielgw,&
 	write(300,*)		 
 	write(300,*)"G0W0 QP avg kpoint direct band gap"
 	write(300,"(3E18.8)")kpt(nkgap,1),kpt(nkgap,2),kpt(nkgap,3)	
+	end if
 	call flush(300)
 	
 	deallocate(selfcavg,selfxavg,znkavg,encoravg)
