@@ -1568,6 +1568,13 @@ conductivity. Scalar refractive-index, reflectivity, loss and transmittance
 formulas applied to individual Cartesian cross terms are not tensor optical
 observables; the conductivity correction does not change those columns.
 
+`DTDIAG= T` calculates the cross terms `xy`, `xz` and `yz` of the BSE dielectric
+function; with `F` (default) they are zero. The IPA files always have them.
+The loss function `e2/(e1^2+e2^2)` of a cross term that is zero, because it was
+not calculated or by symmetry, is `NaN` in `bse_en_loss_func.dat` and
+`ipa_en_loss_func.dat`, or a very large number when only rounding noise is left
+(monolayer MoS2, all three). The columns `xx`, `yy` and `zz` are not affected.
+
 Use `RNMD= F` to disable that clipping. The built-in spectra use the total
 Lorentzian half-width `CSHIFT + 10*(Emax-Emin)/Ntransitions`, so equal
 `CSHIFT` values alone do not fix the width across meshes or band windows.
