@@ -1294,12 +1294,18 @@ BSE_KPATH_CHECKPOINT_FILE= bse_kpath_checkpoint
 
 Each completed Q point writes its eigenvalue block in the output directory as
 `<prefix>_q########.bin`.  On the next run with the same option, valid
-files matching the Q point and BSE dimension are reused automatically; missing
-or incomplete files are recalculated.  The file is first written as a temporary
+files of the same calculation are reused automatically; missing or incomplete
+files are recalculated.  Each file keeps a fingerprint of the physical input
+(potential, mesh, bands, scissor, temperature, ...) and of the content of the
+Hamiltonian, basis set, `BSE_CENTER_FILE=`, `BSE_FF_FILE=` and GW correction
+files.  A checkpoint with another fingerprint, or written before December 2026, is
+recalculated and overwritten, and the number of them is written on the screen
+and in `log_bse_kpath.dat`; to keep the checkpoints of two calculations in one
+folder use different prefixes.  The file is first written as a temporary
 file and then atomically renamed, so an interrupted write cannot replace a
 previous valid checkpoint.  Checkpoints are native binary files: reuse them
-only with the same executable/platform and unchanged physical BSE inputs (`BSE_FF` among them).  Use
-a different prefix or disable the option for a fresh calculation.
+only with the same executable and platform.
+`python3 tests/test_kpath_checkpoint_app.py /path/to/wtb.x [--mpiexec /path/to/mpiexec]` checks it.
 Wavefunction requests recompute each Q because these checkpoints contain only energies.
 
 BSE q-grid sampling
