@@ -1395,7 +1395,7 @@ function v1dt(kpt1,kpt2,ngrid,rlat,tolr,lc)
 	real :: v1dt,modk,vc,vbz
 	
 	real :: c1,c2,qyz,res
-	real :: j0,j1,k0,k1
+	real(8) :: j0,j1,k0,k1 !the Bessel routines are in double precision
 
 	call vcell3D(rlat,vc)
 	call modvec(kpt1,kpt2,modk)
@@ -1421,10 +1421,10 @@ function v1dt(kpt1,kpt2,ngrid,rlat,tolr,lc)
 	
 	else
 
-		call caljy0( qyz*lc, j0, 0 )
-		call caljy1( qyz*lc, j1, 0 )
-		call calck0( abs(vkpt(1))*lc, k0, 1 )
-		call calck1( abs(vkpt(1))*lc, k1, 1 )
+		call caljy0( dble(qyz)*lc, j0, 0 )
+		call caljy1( dble(qyz)*lc, j1, 0 )
+		call calck0( dble(abs(vkpt(1)))*lc, k0, 1 )
+		call calck1( dble(abs(vkpt(1)))*lc, k1, 1 )
 		
 		c1 = qyz*lc*j1*k0
 		

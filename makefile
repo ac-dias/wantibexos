@@ -161,6 +161,13 @@ $(BUILD_DIR)/tests/test_l_orb.x: tests/test_l_orb.F90 $(LIB_FILE) makefile.inc
 	@mkdir -p $(dir $@)
 	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)
 
+test-v1dt: $(BUILD_DIR)/tests/test_v1dt.x
+	@$(BUILD_DIR)/tests/test_v1dt.x
+
+$(BUILD_DIR)/tests/test_v1dt.x: tests/test_v1dt.F90 $(LIB_FILE) makefile.inc
+	@mkdir -p $(dir $@)
+	$(FOR) $< -o $@ -L$(BUILD_DIR) -lwtb $(L_FLAGS)
+
 test-lorbit: $(BUILD_DIR)/tests/test_lorbit.x
 	@$(BUILD_DIR)/tests/test_lorbit.x
 
