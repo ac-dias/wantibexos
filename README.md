@@ -21,10 +21,27 @@ cores allocated to the calculation.
 For memory problems during parallel run, please export the following environment variable:
 export KMP_STACKSIZE=XXXmb, being XXX the amount of virtual RAM per thread, I suggest something around 300mb, but for some situations, more could be necessary.
 
+Spin and orbital angular momentum textures
+------------------------------------------
+
+With `DOS= T`, on the k mesh of the DOS, one file per band (`kx ky kz energy` and the
+three components):
+
+- `SPIN_TXT= T`: `spin_texture_band_N.dat`, the expectation values of sigma (no factor 1/2);
+- `LORB_TXT= T`: `lorb_texture_band_N.dat`, the expectation values of L in units of hbar,
+  each orbital about its own atom, from the l, m of `BASIS_SET=` (hybrid orbitals stop the
+  program);
+- both: also `j_texture_band_N.dat`, L + sigma/2. In a `NP` model S = 0 in this sum: each
+  band holds both spins.
+
+The basis set must come from the current `wtb_interfaces` (orbitals with the sign of their
+names). For a Wannier90 model `log.dat` warns that the localization (`num_iter` > 0) can
+mix the orbitals, and L may then be wrong.
+
 Bands, DOS, Boltzmann and Berry curvature under MPI
 ---------------------------------------------------
 
-`BANDS=`, `DOS=` (with `SPIN_TXT=`), `BOLTZ=`, `BERRY=`, `BERRY_BZ=` and `OPT_BZ=` divide their k points between the MPI ranks; rank 0 writes the
+`BANDS=`, `DOS=` (with `SPIN_TXT=` and `LORB_TXT=`), `BOLTZ=`, `BERRY=`, `BERRY_BZ=` and `OPT_BZ=` divide their k points between the MPI ranks; rank 0 writes the
 files. `EM_TENSOR=` has no loop worth sharing and runs on rank 0. `NTHREADS=` is the number of threads of each
 rank, so keep ranks times `NTHREADS` within the allocated cores, and let each rank use its cores (for example
 `I_MPI_PIN_DOMAIN=omp`).

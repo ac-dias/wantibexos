@@ -19,7 +19,7 @@ module basis_set_subs
 		real,allocatable,dimension(:,:) :: atpos             ! (natoms,3) (Angstrom)
 	end type basis_t
 
-	public :: basis_set_read
+	public :: basis_set_read, basis_w90_warning
 
 contains
 
@@ -137,6 +137,42 @@ subroutine basis_set_read(filename,w90basis,systype,basis)
 	end if
 
 end subroutine basis_set_read
+
+! the names of a Wannier90 model are those of its projections, not of the final functions
+! to be called by the subprograms that use the orbital names (Lx, Ly, Lz of L_orb_txt_subs.F90)
+subroutine basis_w90_warning(params,basis,unitout)
+
+	character(len=*),intent(in) :: params
+	type(basis_t),intent(in) :: basis
+	integer,intent(in) :: unitout
+
+	character(len=80) :: line
+	integer :: unitin,erro,i,nx
+
+	! DFT=W file: type, scissor, Fermi level, lattice (3 lines), then the first line of the hr.dat of Wannier90
+	open(newunit=unitin,file=trim(params),status='old',action='read',iostat=erro)
+	if (erro /= 0) return
+	do i=1,7
+		read(unitin,'(A)',iostat=erro) line
+		if (erro /= 0) exit
+	end do
+	close(unitin)
+	if (erro /= 0) return
+	if (index(adjustl(line),'written on') /= 1) return
+
+	write(unitout,'(A)') ' WARNING: Wannier90 model: the orbitals of BASIS_SET= are the initial projections. The localization'
+	write(unitout,'(A)') '  (num_iter > 0) can mix them: orbital characters and Lx, Ly, Lz may be wrong, also near the Fermi level.'
+	write(unitout,'(A)') '  Energies and spin are not affected.'
+
+	nx = 0
+	do i=1,basis%n
+		if (basis%spname(basis%species(i)) == 'X') nx = nx+1
+	end do
+	if (nx > 0) write(unitout,'(A,I0,A)') '  ',nx,' functions on no atom (species X, random projections): they count as L= 0.'
+	if (any(basis%l < 0)) write(unitout,'(A,I0,A)') '  ',count(basis%l < 0),&
+		' hybrid functions (l < 0): Lx, Ly, Lz cannot be calculated.'
+
+end subroutine basis_w90_warning
 
 subroutine basis_stop(message,filename)
 

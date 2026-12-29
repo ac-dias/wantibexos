@@ -2,14 +2,14 @@
 !gfortran tdos-tool.f90 -o tdos-tool.x -llapack95 -lopenblas -fopenmp
 
 subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
-		     sme,params,orbw,exc,mag,mshift,dft,nocpf,fermishift,spintxt)
+		     sme,params,orbw,exc,mag,mshift,dft,nocpf,fermishift,spintxt,lorbtxt)
 
 	use omp_lib
 	use hamiltonian_input_variables
 	use mpi_kdist
 	use input_variables, only: projalgo
 
-	use basis_set_subs, only: basis_t, basis_set_read
+	use basis_set_subs, only: basis_t, basis_set_read, basis_w90_warning
 	use input_variables, only: basisset
 	implicit none
 
@@ -32,7 +32,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	real,allocatable,dimension(:,:) :: kpts
 
 	real,allocatable,dimension(:,:) :: res
-        real,allocatable,dimension(:,:,:) :: res2
+        real,allocatable,dimension(:,:,:) :: res2,res3 !<sigma> and <L>: (k,band,xyz)
 
 	real,allocatable,dimension(:) :: orbweight
 
@@ -56,6 +56,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	real :: spinf
 	
 	complex :: spinz,spinx,spiny	
+	complex :: lorbx,lorby,lorbz
 
 	!variaveis para grafico dos
 
@@ -87,8 +88,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	integer :: nocpf
 	real :: fermishift
 	
-	logical :: spintxt
-	character(len=100) :: f1,f2,f3
+	logical :: spintxt,lorbtxt
 	
 	integer,allocatable,dimension(:) :: nocpj
 	integer :: nkc,nkv,nkgap
@@ -149,6 +149,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 	! basis set of the Hamiltonian
 	call basis_set_read(basisset,w90basis,systype,basis)
+	if (root .and. lorbtxt .and. dft .ne. "S") call basis_w90_warning(params,basis,2077)
 
 	!ediel(2) = edielh
 	
@@ -228,10 +229,15 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 	if (spintxt) then
 
-	allocate(res2(ngkpt,w90basis,7))
+	allocate(res2(ngkpt,w90basis,3))
 	res2=0.0
 
+	end if
 
+	if (lorbtxt) then
+
+	allocate(res3(ngkpt,w90basis,3))
+	res3=0.0
 
 	end if
 
@@ -241,7 +247,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	call gwcor_read(outputfolder,w90basis,gwcor,"DOS")
 
 	!$omp parallel do default(shared) &
-	!$omp& private(j,i,kx,ky,kz,eigv,autovetores,ovptb,spinx,spiny,spinz,cup,cdown,tdos,wdos,proj) &
+	!$omp& private(j,i,kx,ky,kz,eigv,autovetores,ovptb,spinx,spiny,spinz,lorbx,lorby,lorbz,cup,cdown,tdos,wdos,proj) &
 	!$omp& reduction(min:edos0) reduction(max:edosf)
 	do j=kfirst,klast
 
@@ -332,18 +338,20 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 			
 			call spinvl(w90basis,autovetores(i,:),dft,systype,ovptb,spinx,spiny,spinz)
 			
-			res2(j,i,1) = kx
-			res2(j,i,2) = ky
-			res2(j,i,3) = kz					
-			res2(j,i,4) = eigv(i)
-			res2(j,i,5) = real(spinx)
-			res2(j,i,6) = real(spiny)
-			res2(j,i,7) = real(spinz)				
+			res2(j,i,1) = real(spinx)
+			res2(j,i,2) = real(spiny)
+			res2(j,i,3) = real(spinz)
 			
-			else
-			
-			continue
-			
+			end if
+
+			if (lorbtxt) then
+
+			call lorbvl(w90basis,autovetores(i,:),dft,systype,basis,ovptb,lorbx,lorby,lorbz)
+
+			res3(j,i,1) = real(lorbx)
+			res3(j,i,2) = real(lorby)
+			res3(j,i,3) = real(lorbz)
+
 			end if
 
 
@@ -360,6 +368,7 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 	call kdist_min_r(edos0)
 	call kdist_max_r(edosf)
 	if (spintxt) call kdist_sum_r(res2,size(res2))
+	if (lorbtxt) call kdist_sum_r(res3,size(res3))
 
 	call gapfinder(w90basis,ngkpt,nocpj,ebands,nkc,nkv,nkgap,gap,cbm,vbm)
 	
@@ -383,41 +392,21 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 		write(501,"(3E18.8)")kpts(nkgap,1),kpts(nkgap,2),kpts(nkgap,3)
 	end if
 	
-	deallocate(ebands)		
-	
-	if (spintxt) then
-		
-	do i=1,w90basis
-	
-	 write(f1,"(a18)")'spin_texture_band_'
-	 write(f2,"(I0)") i
-	 write(f3,"(a4)")'.dat'
-	 	 	 
-	if (root) then
-		OPEN(UNIT=700+i, FILE=trim(outputfolder)//trim(f1)//trim(f2)//trim(f3),STATUS='unknown', IOSTAT=erro)
-		if (erro/=0) stop "Error opening spin texture band bz output file"
-	end if
-    	 
-    	 if (root) write(700+i,*) "#kx ky kz energy <sx> <sy> <sz>"
-    	 
-    	  do j=1,ngkpt
-    	  
-    	  	if (root) write(700+i,"(7F18.4)") (res2(j,i,k), k=1,7)
-    	  
-    	  end do
-    	 
-    	 close(700+i)
+	if (root .and. spintxt) call texture_write('spin_texture_band_','<sx> <sy> <sz>',res2)
 
-	end do	
-	
-	deallocate(res2)
-	
-	else
-	
-	continue
-	
-	end if	
-	
+	if (root .and. lorbtxt) call texture_write('lorb_texture_band_','<lx> <ly> <lz>',res3)
+
+	! J= L+S in units of hbar: res2 is sigma, S= sigma/2
+	if (root .and. spintxt .and. lorbtxt) then
+		! NP: both spins in each band, <S>= 0 (spinvl gives <sz>= 1)
+		if (systype .ne. "NP") res3 = res3+0.5*res2
+		call texture_write('j_texture_band_','<lx>+<sx>/2 <ly>+<sy>/2 <lz>+<sz>/2',res3)
+	end if
+
+	if (spintxt) deallocate(res2)
+	if (lorbtxt) deallocate(res3)
+	deallocate(ebands)
+
 	allocate(atdos(int(numdos)+1),updos(int(numdos)),dndos(int(numdos)),awdos(int(numdos)))
 	allocate(en(int(numdos)))
 	
@@ -511,5 +500,32 @@ subroutine dostool(nthreads,outputfolder,ngrid,numdos, &
 
 
 
+
+contains
+
+	! one file per band: k point, energy and the three components
+	subroutine texture_write(filename,labels,txt)
+
+	character(len=*),intent(in) :: filename,labels
+	real,dimension(:,:,:),intent(in) :: txt
+	character(len=10) :: band
+	integer :: ib,ik,unitout,ierr
+
+	do ib=1,w90basis
+
+		write(band,"(I0)") ib
+		open(newunit=unitout,file=trim(outputfolder)//filename//trim(band)//'.dat',status='unknown',iostat=ierr)
+		if (ierr /= 0) stop "Error opening texture band bz output file"
+
+		write(unitout,*) "#kx ky kz energy "//labels
+		do ik=1,ngkpt
+			write(unitout,"(7F18.4)") kpts(ik,:),ebands(ib,ik),txt(ik,ib,:)
+		end do
+
+		close(unitout)
+
+	end do
+
+	end subroutine texture_write
 
 end subroutine dostool

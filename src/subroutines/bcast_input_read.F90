@@ -167,6 +167,7 @@ call MPI_BCAST(emt,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(efmassalgo,16,MPI_CHARACTER,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(projalgo,16,MPI_CHARACTER,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(spintxt,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
+call MPI_BCAST(lorbtxt,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(boltz,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 
 call MPI_BCAST(lowdin,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)

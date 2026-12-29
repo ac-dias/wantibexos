@@ -198,7 +198,7 @@ use bse_q_optics, only: rmn_check_centres
 	if (doscalc) then
 
 	 call dostool(nthreads,outputfolder,ngrid,numdos, &
-		      sme,params,orbw,exc,mag,mshift,dft,nocpf,fermishift,spintxt)
+		      sme,params,orbw,exc,mag,mshift,dft,nocpf,fermishift,spintxt,lorbtxt)
 
 	 if (Node == 0) then
 	  write(2077,*) "DOS finished"
@@ -213,6 +213,18 @@ use bse_q_optics, only: rmn_check_centres
 	   write(2077,*) "Spin Texture finished"
 	  else
 	   write(2077,*) "WARNING: spin texture was NOT calculated, set DOS= T to calculate it"
+	  end if
+	  call flush(2077)
+	 end if
+	end if
+
+	if (lorbtxt) then
+	 !the orbital angular momentum texture is calculated inside dostool
+	 if (Node == 0) then
+	  if (doscalc) then
+	   write(2077,*) "Orbital Angular Momentum Texture finished"
+	  else
+	   write(2077,*) "WARNING: orbital angular momentum texture was NOT calculated, set DOS= T to calculate it"
 	  end if
 	  call flush(2077)
 	 end if

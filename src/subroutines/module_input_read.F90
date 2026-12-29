@@ -461,7 +461,7 @@ module input_variables
 	!logical :: bset,bsetbnd
 	logical :: renorm
 	logical :: emt
-	logical :: spintxt
+	logical :: spintxt,lorbtxt
 	logical :: boltz
 	
 	
@@ -701,6 +701,7 @@ subroutine input_read
 	dk = 0.14
 	
 	spintxt = .false.
+	lorbtxt = .false.
 	
 	boltz = .false.
 	nmu = 601
@@ -787,6 +788,10 @@ subroutine input_read
 	case ("SPIN_TXT=")
 
 		read(b,*) spintxt
+	
+	case ("LORB_TXT=")
+
+		read(b,*) lorbtxt
 	
 	case ("FERMI_SHIFT=")
 
@@ -1389,7 +1394,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 #ifdef MPI
         use mpi
 #endif
-	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates, &
+	use input_variables, only: lorbtxt,tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates, &
 				   gwcorflag,efmassalgo,projalgo,basisset,bsecenterfile,bseff,bsefffile, &
 				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype
 	use hamiltonian_input_variables, only: paramsformat
@@ -1526,6 +1531,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 
 
 	write(unitout,"(A10,L1)") "SPIN_TXT= ",spintxt
+	write(unitout,"(A10,L1)") "LORB_TXT= ",lorbtxt
 	write(unitout,"(A7,L1)") "BOLTZ= ",boltz
 	write(unitout,"(A9,L1)") "GW_MESH= ",gwmesh
 	write(unitout,"(A8,L1)") "GW_COR= ",gwcorflag

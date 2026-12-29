@@ -34,6 +34,15 @@ program test_basis_set
 	call basis_set_read(f,0,'SP  ',b)
 	call ok(b%n == 3 .and. count(b%spin == 1) == 2,'SP with different channels')
 
+	! warning of Wannier90 models: 5 lines with a function X and hybrids (last basis read: none of them)
+	call put([character(len=60) :: 'NP','0.0','0.0','1 0 0','0 1 0','0 0 1',' written on  1Jan2026 at 10:00:00'])
+	call ok(nwarn() == 3,'Wannier90 warning')
+	b%spname(1) = 'X'
+	b%l(1) = -3
+	call ok(nwarn() == 5,'Wannier90 warning, X and hybrids')
+	call put([character(len=60) :: 'NP','0.0','0.0','1 0 0','0 1 0','0 0 1','paoflow2wtb.py: PAOFLOW 3.0.1'])
+	call ok(nwarn() == 0,'no warning for the other models')
+
 	open(97,file=f)
 	close(97,status='delete')
 	write(*,'(A)') 'basis_set: PASS'
@@ -49,6 +58,22 @@ contains
 	end do
 	close(97)
 	end subroutine put
+
+	! lines written by basis_w90_warning
+	integer function nwarn()
+	character(len=200) :: line
+	integer :: u,ios
+	open(newunit=u,status='scratch')
+	call basis_w90_warning(f,b,u)
+	rewind(u)
+	nwarn = 0
+	do
+		read(u,'(A)',iostat=ios) line
+		if (ios /= 0) exit
+		nwarn = nwarn+1
+	end do
+	close(u)
+	end function nwarn
 
 	subroutine ok(passed,label)
 	logical,intent(in) :: passed
