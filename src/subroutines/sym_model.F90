@@ -17,7 +17,7 @@ module sym_model
 #endif
 	implicit none
 	private
-	public :: sym_validate,sym_prepare,sym_centres,sym_state,sym_fail,sym_note,sym_share,sym_open_log
+	public :: sym_validate,sym_prepare,sym_centres,sym_state,sym_fail,sym_note,sym_share,sym_open_log,sym_advice
 	integer,parameter :: mx=48, eye(3,3)=reshape([1,0,0,0,1,0,0,0,1],[3,3])
 	real(8),parameter :: pi=acos(-1.d0)
 	real,allocatable :: sym_centres(:,:)
@@ -55,6 +55,55 @@ contains
 		character(*),intent(in) :: msg
 		write(6,'(a)') trim(msg)
 		if (logunit/=6) write(logunit,'(a)') trim(msg)
+	end subroutine
+
+	! The Hamiltonian of the input was refused (or some of its operations were) because it is not symmetric enough: how to
+	! symmetrize it. dev: the deviation (eV); tr: of time reversal, otherwise of the space group.
+	subroutine sym_advice(dev,tr)
+		real(8),intent(in) :: dev
+		logical,intent(in) :: tr
+		character(24) :: value
+		character(600) :: command
+		write(value,'(es9.2)') dev
+		call sym_note('WARNING: the Hamiltonian of PARAMS_FILE= does not have the '//trim(merge('time-reversal symmetry ', &
+			'symmetry of the crystal',tr))//': deviation of '//trim(adjustl(value))//' eV.')
+		if (dev<=bse_sym_htol) then
+			call sym_note(' This is small, as the numerical noise of a DFT calculation. To symmetrize the Hamiltonian:')
+		else
+			call sym_note(' This is above BSE_SYM_HTOL= and may be real, not noise: a magnetic system, a distorted structure, orbitals')
+			call sym_note(' in another order than BASIS_SET= or an arbitrary Wannier gauge. Symmetrize only if the symmetry should be')
+			call sym_note(' there, otherwise the physics changes: use BSE_SYM= NONE and BSE_REAL= F instead. To symmetrize:')
+		end if
+		if (dft/='S') then
+			call sym_note(' the tools of WanTiBEXOS symmetrize only DFT= S models; use BSE_SYM= NONE and BSE_REAL= F with this one.')
+			flush(6)
+			return
+		end if
+		if (tr.and.dev<=bse_sym_htol.and..not.bse_sym_average.and.(bse_sym=='TR'.or.bse_sym=='NONE')) &
+			call sym_note(' - in this run only: add BSE_SYM_AVERAGE= T to the input; or')
+		call sym_note(' - new input files (Python with numpy and spglib), written in the folder sym:')
+		command='python3 wtb_symmetrize.py '//trim(folder(params))//' --tb '//trim(name(params))//' --basis '//trim(name(basisset))
+		if (len_trim(bsecenterfile)>0) command=trim(command)//' --rmatrix '//trim(name(bsecenterfile))
+		if (bseff) command=trim(command)//' --ff '//trim(name(bsefffile))
+		call sym_note('     '//trim(command)//' --tr')
+		call sym_note('   (without --tr for a magnetic system). The files have to be in one folder. Then use all the files of sym')
+		call sym_note('   in PARAMS_FILE=, BASIS_SET= and the others: the positions are adjusted together with the Hamiltonian.')
+		flush(6)
+	contains
+		function folder(path) result(d)
+			character(*),intent(in) :: path
+			character(len(path)) :: d
+			integer :: i
+			i=index(path,'/',back=.true.)
+			d='.'
+			if (i>1) d=path(:i-1)
+			if (i==1) d='/'
+		end function
+		function name(path) result(d)
+			character(*),intent(in) :: path
+			character(len(path)) :: d
+			d=path(index(path,'/',back=.true.)+1:)
+		end function
 	end subroutine
 
 	subroutine sym_fail(msg)
@@ -874,7 +923,7 @@ contains
 		type(sym_group) :: g
 		integer :: i,a,cls,mode,pmap(w90basis),order(mx),km(product(ngrid)),kg(3,product(ngrid))
 		real :: dev1,dev2,psgn(w90basis)
-		real(8) :: dev(3),herm(3),lim(3),axis(3),angle,rot(3,3,mx),inv(3,3),qmax
+		real(8) :: dev(3),herm(3),lim(3),axis(3),angle,rot(3,3,mx),inv(3,3),qmax,worst
 		character(1024) :: line,msg
 		character(24) :: label
 		logical :: ok,pass(mx)
@@ -930,6 +979,11 @@ contains
 			end if
 			end associate
 		end do
+		worst=0
+		do i=1,s%n
+			if (s%op(i)%structure.and.any(s%op(i)%dev(:2)>lim(:2))) worst=max(worst,maxval(s%op(i)%dev(:2)))
+		end do
+		if (worst>0) call sym_advice(worst,.false.)
 		call choose_group(s,pass)
 		if (s%n<size(s%op)) call sym_note('C3 using a closed subgroup of the structural operations')
 		s%tr=bse_sym=='ALL'.or.(bse_sym_average.and.bse_real)
@@ -941,6 +995,7 @@ contains
 			write(line,'(a,es12.4)') 'C4T raw time reversal residual ',dev(1)
 			call sym_note(line)
 			if (dev(1)<0.or.dev(1)>lim(1)) then
+				call sym_advice(dble(merge(dev1,real(dev(1)),dev(1)<0)),.true.)
 				if (bse_sym_strict.or.bse_sym_average) call sym_fail('C4T: time reversal broken')
 				s%tr=.false.
 				call sym_note('C4T failed, falling back to PG')

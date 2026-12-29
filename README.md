@@ -1249,7 +1249,9 @@ so the usable group can be larger than in `wtb.x`. The default utility retains t
 The built-in finder needs no external symmetry library. For spglib, build in a fresh directory with
 `SPGLIB_FCFLAGS=-DSPGLIB` and `SPGLIB_LDFLAGS="-L/path/to/lib -lsymspg"`. The Python averaging tool needs NumPy
 and spglib. For example, `python3 utils/wtb_symmetrize.py model --rmatrix tb-NP_r.dat --ff tb-NP_ff.bin --tr`
-writes new files in `model/sym` and a JSON report. Omit `--ff` for models without form factors. The table must
+writes new files in `model/sym` and a JSON report. When `wtb.x` refuses the Hamiltonian, or
+some of its operations, because it is not symmetric enough (`BSE_SYM`, `BSE_REAL`), it prints the deviation and this
+command with the files of the input. Use the new Hamiltonian together with the new basis set. Omit `--ff` for models without form factors. The table must
 contain complete Q stars, including opposite vectors and tied images. `--check` only measures the input.
 
 From a scratch copy, `make test-symmetry` runs the model and Fortran driver tests, `make test-sym-full` runs

@@ -863,6 +863,7 @@ contains
 					if (g%hdev(i) > htol .or. g%sdev(i) > htol) write(unit,'(A,I0,A,A)') '   operation ',i,' ',trim(g%label(i))
 				end do
 				write(unit,'(A)') ' (a strained or perturbed model with the positions of the unperturbed one, or too small a tolerance)'
+				write(unit,'(A)') ' If it is only noise of the DFT calculation, utils/wtb_symmetrize.py writes a symmetrized model (README).'
 			else
 				write(unit,'(A)') ' The Hamiltonian has the symmetry of the structure (all deviations below 5e-3).'
 			end if

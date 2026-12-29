@@ -24,7 +24,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	use bse_realbasis
 	use bse_tables
 	use input_variables, only: bse_sym_average
-	use sym_model, only: sym_centres,sym_prepare,sym_share,sym_open_log,sym_state
+	use sym_model, only: sym_centres,sym_prepare,sym_share,sym_open_log,sym_state,sym_advice
 	use bse_symmetry
 	use bse_q_optics, only: rmn_data, rmn_read, rmn_destroy, rmn_centers, &
 		center_phase_build, rmn_apply_q0_optical_correction, rmn_dfts_dipoles
@@ -478,6 +478,9 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			if (Node == 0) then
 				write(*,*) 'BSE_REAL= T: the imaginary part of H(R) is up to',rb_dev1,'eV'
 				if (rb_dev2 >= 0.0) write(*,*) 'BSE_REAL= T: H(R) and S(R) differ from the spin-flip form of time reversal by',rb_dev2,'eV'
+				call sym_open_log(300)
+				call sym_advice(dble(merge(rb_dev2,rb_dev1,rb_dev2 >= 0.0)),.true.)
+				call sym_open_log(6)
 			end if
 			if (rb_dev2 >= 0.0) call rb_refuse('BSE_REAL= T needs a time-reversal invariant tight-binding model: a real H(R), or the &
 				&spin-orbit form H(R) = U H(R)* U^+ with the spin flip U of the spinor layout of the file')

@@ -684,7 +684,9 @@ def main():
     text = run(variant=.002)
     assert group_order(text) == 12 and float(re.search(r'C4 average change H S r\s+(\S+)', text)[1]) > .001
     run(variant=.002, BSE_SYM_STRICT='T', reject='STRICT')
-    assert group_order(run(variant=.002, BSE_SYM_HTOL=.001)) < 12
+    text = run(variant=.002, BSE_SYM_HTOL=.001)
+    assert group_order(text) < 12 and 'python3 wtb_symmetrize.py' in text
+    assert 'wtb_symmetrize.py' not in run()
     assert 'C4T failed' in run(variant=.02j)
     assert 'C4T failed' not in run(variant=.002j)
     assert 'C4T failed' in run('hbn-soc', variant='zeeman')

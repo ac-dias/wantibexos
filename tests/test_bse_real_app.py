@@ -298,6 +298,8 @@ def main():
     # refusals: a term that breaks time reversal (a real sigma_z coupling), and Kramers doublets cut by the window
     message = run('soc-refused-zeeman', (12, 12), 'cheev', 1, True, expect_ok=False, soc='S', zeeman=.3)
     assert 'needs a time-reversal invariant tight-binding model' in message, message
+    # how to symmetrize it, with the warning that a deviation of this size may be real
+    assert 'python3 wtb_symmetrize.py' in message and 'above BSE_SYM_HTOL=' in message, message
     message = run('soc-refused-odd-bands', (12, 12), 'cheev', 1, True, expect_ok=False, soc='S', nbands=(1, 1))
     assert 'needs NBANDSV and NBANDSC even' in message, message
 
