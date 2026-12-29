@@ -27,3 +27,7 @@ EXTRA=-DMPI -DAOCL -DELPA -DELPA_API_VERSION=$(ELPA_API_VERSION) $(ELPA_FCFLAGS)
 DIR=./bin/
 # -march=znver2: Ryzen 3000 (Zen 2); change it for another CPU
 COND=-cpp -O3 -march=znver2
+
+# Optional spglib support. Set SPGLIB_FCFLAGS=-DSPGLIB and supply -L... -lsymspg at link time.
+SPGLIB_FCFLAGS ?=
+SPGLIB_LDFLAGS ?=

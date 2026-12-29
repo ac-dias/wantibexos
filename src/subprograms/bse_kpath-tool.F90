@@ -10,16 +10,20 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 	use omp_lib
 	use hamiltonian_input_variables
-	use input_variables, only: basisset, bsecenterfile, bsecentgrad, bseff, bse_qfold
+	use bse_tables, only: write_exciton
+	use input_variables, only: basisset, bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bse_qfold, &
+		bseffecut, sysdim, tpv_layers, tpv_layersep, tpv_thickness
 	use basis_set_subs, only: basis_t, basis_set_read
 	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_center_setup
+	use bse_formfactor, only: ff_data, ff_read, ff_destroy, ff_setup_check, ff_mesh_check, ff_overlap_check, &
+		ff_exchange_setup_q, ff_adopt_exchange, ff_set_layers, ff_exciton_density
 
 	use input_variables, only: bse_nstates
 	implicit none
 
 	real,allocatable,dimension(:) :: gwcor !G0W0 correction per band
 	real,parameter:: pi=acos(-1.)
-	integer :: dimbse
+	integer :: dimbse,nsk,isk,jsk
 	integer :: nstates !exciton states per q point, BSE_NSTATES=
 	real,allocatable,dimension(:,:) :: exk !(dimbse,nqpts*npath)
 
@@ -33,6 +37,17 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	real,dimension(4) :: q
 
 	type(rmn_data) :: rmn
+	type(ff_data) :: ffdat,ffq
+	character(len=8) :: qlabel
+	real :: ffspin,laysep
+	character(len=200) :: densfile
+	integer :: densunit,idens
+	complex,allocatable,dimension(:) :: rhodens
+	real :: dens0,kx0,kxall
+	double precision :: tq0,tq1,tq2,tq3,tq4
+	logical :: use_ff,ff_ok
+	character(len=256) :: ff_message
+	real :: ffdev,ffdevk,ffdevq,ffdevall
 	logical :: use_center_phase,rmn_ok
 	character(len=256) :: rmn_message
 	real,allocatable,dimension(:,:) :: wannier_centers
@@ -49,7 +64,7 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	real,allocatable,dimension(:,:) :: qauxv !(nqpts*npath,4) 
 
-	integer:: counter,c,v,i,j,f,l,h,erro,i2,k
+	integer:: counter,c,v,i,j,f,l,h,erro,i2,k,ib,jb,ii,jj
 
 	complex:: matrizelbsekq
 
@@ -219,8 +234,53 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		end if
 	end if
 	if (bse_qfold .gt. 1) stop 'BSE_QFOLD > 1 is implemented for the Q=0 direct kernel only, not for the q path'
-	if (Node .eq. 0 .and. bseff) then
-		write(300,*) 'BSE_FF is not applied on the q path (Q=0 BSE only)'
+	! BSE_FF: the form factors F_mn(R; q) of the orbitals of the basis
+	! (utils/wtb_formfactor.py) in the direct kernel instead of point centres,
+	! for DFT=W and DFT=S. The direct q = k1-k2 are those of the Q=0 BSE, so the
+	! file of the Q=0 run is used as it is; only its direct Q are read. The
+	! The exchange term of the exciton momentum Q (Q+G, not on the mesh) keeps the centre phases, or, with BSE_FF_EXCHANGE= T,
+	! takes the form factors of Q+G with the local fields from one file per Q: <BSE_FF_FILE>.x<index of the Q> (utils/ff_qpath.py).
+	use_ff=bseff
+	ffdev=0.0
+	if (use_ff .and. len_trim(bsefffile) == 0) stop 'BSE_FF= T requires BSE_FF_FILE'
+	if (bseffexch .and. .not. use_ff) stop 'BSE_FF_EXCHANGE= T requires BSE_FF= T'
+	if (use_ff) then
+		call ff_read(trim(bsefffile),ffdat,ff_ok,ff_message,direct_only=.true.)
+		if (ff_ok) call ff_setup_check(ffdat,w90basis,rlat,ngrid,ff_ok,ff_message)
+		if (.not. ff_ok) then
+			write(*,*) trim(ff_message)
+			stop 'Unable to initialize the form factors (BSE_FF_FILE)'
+		end if
+		ffdat%direct=.true.
+		! TPV_LAYERS = 2: the direct term resolves the two layers of the bilayer (V2DTPV of two sheets, see v2dtpvl)
+		if (tpv_layers .gt. 1) then
+			call ff_set_layers(ffdat,tpv_layers,laysep,ff_ok,ff_message)
+			if (.not. ff_ok) then
+				write(*,*) trim(ff_message)
+				stop 'Unable to set up the layers (TPV_LAYERS)'
+			end if
+			if (tpv_layersep .le. 0.0) tpv_layersep=laysep
+			if (Node .eq. 0) then
+				write(300,'(A,I0,A,F8.4,A,F8.4,A)') ' TPV_LAYERS= ',tpv_layers,': layer-resolved direct term, sheet thickness ', &
+					tpv_thickness,' A, interlayer distance ',tpv_layersep,' A'
+				call flush(300)
+			end if
+		end if
+		if (Node .eq. 0) then
+			write(300,'(3A,I0,A,I0,A)') ' Form factors: ',trim(bsefffile),' (',ffdat%norb,' orbitals, ', &
+				ffdat%nr,' lattice vectors)'
+			write(300,'(A,I0,A,3(1X,I0),A)') ' Form factors: ',ffdat%ndir,' direct Q (mesh',ffdat%mesh,')'
+			write(300,*) 'G=0 direct Coulomb embedding on the q path: orbital form factors (BSE_FF), electrons at k+Q'
+			if (bseffexch) then
+				write(300,*) 'Exchange term on the q path: form factors of Q+G with the local fields (BSE_FF_EXCHANGE), file '// &
+					trim(bsefffile)//'.x<index of Q>'
+			else
+				write(300,*) 'Exchange term on the q path: centre phases of Q (BSE_FF_EXCHANGE= F)'
+			end if
+			call flush(300)
+		end if
+	else if (Node .eq. 0 .and. len_trim(bsefffile) > 0) then
+		write(300,*) 'BSE_FF_FILE not read: BSE_FF= F'
 		call flush(300)
 	end if
 	!ediel(2) = edielh
@@ -344,7 +404,16 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		end do
 	end do
 
-	allocate(eaux(w90basis),vaux(w90basis,w90basis))
+	! BSE_FF: every q = k1-k2 of the mesh (all its shortest images) in the file
+	if (use_ff) then
+		call ff_mesh_check(ffdat,kpt_bse,rlat,ff_ok,ff_message)
+		if (.not. ff_ok) then
+			write(*,*) trim(ff_message)
+			stop 'The form factors do not hold the q of the BSE mesh (BSE_FF_FILE)'
+		end if
+	end if
+
+	allocate(eaux(w90basis))
 	! Store the orbital index first; BSE eigenvector sections are then contiguous.
 	allocate(energy(ngkpt,nc+nv),vector(w90basis,nc+nv,ngkpt))
 	allocate(gwcor(w90basis))
@@ -355,6 +424,9 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	!$omp parallel do default(shared) private(i,eaux,vaux,j,l,h)
 	do i=1,ngkpt
+		! vaux (the eigenvectors of one k point, N x N) on the heap and only for the k point in hand: a private copy of an allocatable array
+		! sits on the stack of the thread for the whole run (and needs KMP_STACKSIZE of N^2 x 8 bytes)
+		allocate(vaux(w90basis,w90basis))
 
 #ifdef MKL
 		call MKL_SET_NUM_THREADS(1)
@@ -408,15 +480,17 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			end do
 
 	
+
+		deallocate(vaux)
 	end do
 	!$omp end parallel do
 
-	deallocate(eaux,vaux)
+	deallocate(eaux)
 	
+	! The orthogonal kernel ignores S but its array arguments must be valid.
+	nsk=merge(ngkpt,1,dft=='S')
+	allocate(sk(w90basis,w90basis,nsk))
 	if (dft .eq. "S") then
-	
-		! Keep each overlap matrix contiguous when passed into the BSE kernel.
-		allocate(sk(w90basis,w90basis,ngkpt))
 		
 		do i=1,ngkpt
 		
@@ -474,13 +548,15 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		q(2)= qauxv(i,2) 
 		q(3)= qauxv(i,3)
 		q(4)= qauxv(i,4)
+		tq0=omp_get_wtime()
 
 		if (bsekpathcheckpoint) then
 			write(checkpoint_label,"(I8.8)") i
 			checkpoint_path=trim(outputfolder)//trim(bsekpathcheckpointfile)//"_q"//checkpoint_label//".bin"
 			call bse_kpath_checkpoint_read(checkpoint_path,i,dimbse,q,exk(:,i),checkpoint_loaded)
 			if (checkpoint_loaded) checkpoint_loaded = exk(nstates,i) /= 0.0
-			if (checkpoint_loaded) then
+			! Checkpoints hold energies only. Recompute requested wavefunctions.
+			if (checkpoint_loaded.and..not.bsewf) then
 				checkpoints_loaded=checkpoints_loaded+1
 				cycle q_loop
 			end if
@@ -492,7 +568,7 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 				      rlat(1,:),rlat(2,:),rlat(3,:),qpt)
 
 
-		allocate(eaux(w90basis),vaux(w90basis,w90basis))
+		allocate(eaux(w90basis))
 
 		allocate(energyq(ngkpt,nc+nv),vectorq(w90basis,nc+nv,ngkpt))
 
@@ -501,6 +577,7 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	!$omp parallel do default(shared) private(i2,j,l,h,eaux,vaux)
 		do i2=1,ngkpt
+			allocate(vaux(w90basis,w90basis))
 
             !write(*,*) i2
 #ifdef MKL
@@ -554,12 +631,13 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 
 	
+
+			deallocate(vaux)
 		end do
 	!$omp end parallel do 
 	
+	allocate(skq(w90basis,w90basis,nsk))
 	if (dft .eq. "S") then
-	
-		allocate(skq(w90basis,w90basis,ngkpt))
 		
 		do i2=1,ngkpt
 		
@@ -582,40 +660,78 @@ subroutine bsebnds(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			end do
 		end do
 
-		deallocate(eaux,vaux)
+		deallocate(eaux)
 
 
+		! BSE_FF: the overlaps of the BSE bands at k and at k+Q from F(R; 0)
+		if (use_ff) then
+			call ff_overlap_check(ffdat,stt_bse,vector,kpt_bse,rlat,ffdevk)
+			call ff_overlap_check(ffdat,stt_bse,vectorq,transpose(qpt),rlat,ffdevq)
+			ffdev=max(ffdev,ffdevk,ffdevq)
+		end if
+
+		tq1=omp_get_wtime()
+		! BSE_FF_EXCHANGE: the exchange term of this Q from the form factors of Q+G (local fields), U(G,T) of the transitions
+		! of this Q, kept in ffdat (ff_exchange_element) for the matrix elements
+		ffdat%exchange=.false.
+		if (use_ff .and. bseffexch) then
+			write(qlabel,"(I8.8)") i
+			call ff_read(trim(bsefffile)//'.x'//qlabel,ffq,ff_ok,ff_message)
+			if (.not. ff_ok) then
+				write(*,*) trim(ff_message)
+				stop 'Unable to read the exchange form factors of this Q (BSE_FF_FILE.x<index>)'
+			end if
+			if (ffq%norb /= w90basis) stop 'The exchange form factors of this Q are for another basis'
+			ffspin=1.0
+			if (systype == "NP") ffspin=2.0
+			call ff_exchange_setup_q(ffq,stt_bse,vectorq,vector,kpt_bse,rlat,ngrid,sysdim,ffspin,bseffecut, &
+				q(2:4),ff_ok,ff_message)
+			if (.not. ff_ok) then
+				write(*,*) trim(ff_message)
+				stop 'Unable to set up the exchange term of this Q (BSE_FF_EXCHANGE)'
+			end if
+			call ff_adopt_exchange(ffdat,ffq)
+			call ff_destroy(ffq)
+		end if
+
+		tq2=omp_get_wtime()
 		allocate(hbse(dimbse,dimbse))
 
 		hbse=0.
 
-	!$omp parallel do 
-        !collapse(2)
+	! The states are ordered by k point (nc*nv per point), so the elements are taken block by block, all the band
+	! combinations of one pair of k points together (the form factors of the pair, B(k2; q), are then made once),
+	! and the blocks are dealt out dynamically (the upper triangle is not balanced). Same elements as a plain
+	! double loop i2 <= j.
+	if (stt_bse(4,1) .ne. 1 .or. stt_bse(4,dimbse) .ne. ngkpt .or. stt_bse(4,nc*nv) .ne. 1 .or. &
+	    stt_bse(4,min(dimbse,nc*nv+1)) .ne. min(ngkpt,2)) stop 'The BSE states are not ordered by k point'
 
-		do i2=1,dimbse
-
-
-
-			do j=i2,dimbse
-
-
-
+	!$omp parallel do schedule(dynamic) private(jb,ii,jj,i2,j,isk,jsk)
+	do ib=1,ngkpt
+	 isk=min(nsk,ib)
+	 do jb=ib,ngkpt
+	  jsk=min(nsk,jb)
+	  do ii=1,nc*nv
+	   i2=(ib-1)*nc*nv+ii
+	   do jj=1,nc*nv
+	    j=(jb-1)*nc*nv+jj
+	    if (j .lt. i2) cycle
 
 hbse(i2,j)= matrizelbsekq(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,rlat,stt_bse(:,i2),energyq(stt_bse(4,i2),stt_bse(3,i2))&
           ,energy(stt_bse(4,i2),stt_bse(2,i2)),vectorq(:,stt_bse(3,i2),stt_bse(4,i2)),vector(:,stt_bse(2,i2),stt_bse(4,i2)),&
           kpt_bse(:,stt_bse(4,i2)),stt_bse(:,j),energyq(stt_bse(4,j),stt_bse(3,j)),energy(stt_bse(4,j),stt_bse(2,j))&
           ,vectorq(:,stt_bse(3,j),stt_bse(4,j)),vector(:,stt_bse(2,j),stt_bse(4,j)),kpt_bse(:,stt_bse(4,j)),dft,nvec,rvec,&
-          sk(:,:,stt_bse(4,i2)),sk(:,:,stt_bse(4,j)),skq(:,:,stt_bse(4,i2)),skq(:,:,stt_bse(4,j)),&
-          use_center_phase,wannier_centers)
+          sk(:,:,isk),sk(:,:,jsk),skq(:,:,isk),skq(:,:,jsk),&
+          use_center_phase,wannier_centers,ffdat)
 
-
-			end do
-
-
-
-		end do
+	   end do
+	  end do
+	 end do
+	end do
 
 	!$omp end parallel do
+
+	tq3=omp_get_wtime()
 
  
  
@@ -684,9 +800,36 @@ hbse(i2,j)= matrizelbsekq(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,rlat,
 	
 	      	do i2=excwf0,excwff
       	
-      			call excwfi(outputfolder,ngkpt,kpt,q,nc,nv,nocpk,stt,W(i2),i2,i,hbse(:,i2))
+			call write_exciton(kpt,nocpk,stt,W(i2),i2,hbse(:,i2),vector,wannier_centers,i,q,nocpq,vectorq)
       	
       		end do
+
+		! density matrix elements of these excitons at Q (BSE_FF_EXCHANGE, the transitions of the exchange term of this Q):
+		! <outputfolder>exc_dens_q<index of Q>.dat
+		if (use_ff .and. bseffexch .and. allocated(ffdat%u)) then
+			write(densfile,'(A,I8.8,A)') trim(outputfolder)//'exc_dens_q',i,'.dat'
+			open(newunit=densunit,file=trim(densfile),status='unknown')
+			write(densunit,'(A,3F12.6)') '# exciton momentum Q (Cartesian, 1/A)',q(2),q(3),q(4)
+			write(densunit,'(A,I0,A,I0,A,I0)') '# k points ',ngkpt,'  exchange vectors ',ffdat%ng,'  index of G=0: ',ffdat%ig0
+			write(densunit,'(A)') '# state  E(eV)  |rho(Q)|^2/Nk  <K^x>_G=0(eV)  <K^x>_all G(eV)'
+			allocate(rhodens(max(ffdat%ng,1)))
+			do idens=excwf0,excwff
+				call ff_exciton_density(ffdat,hbse(:,idens),rhodens)
+				dens0=0.0
+				kx0=0.0
+				if (ffdat%ig0 > 0) then
+					dens0=abs(rhodens(ffdat%ig0))**2/real(ngkpt)
+					kx0=ffdat%wx(ffdat%ig0)**2*abs(rhodens(ffdat%ig0))**2
+				end if
+				kxall=0.0
+				do i2=1,ffdat%ng
+					kxall=kxall+ffdat%wx(i2)**2*abs(rhodens(i2))**2
+				end do
+				write(densunit,'(I6,F14.6,3ES16.7)') idens,W(idens),dens0,kx0,kxall
+			end do
+			deallocate(rhodens)
+			close(densunit)
+		end if
 	
 	else
 	
@@ -728,15 +871,13 @@ hbse(i2,j)= matrizelbsekq(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,rlat,
 		nocpq=0
 
 		if (Node .eq. 0) then
-			write(300,*) 'progress:',i,'/',nqpath
+			tq4=omp_get_wtime()
+			write(300,'(A,I0,A,I0,4(A,F8.2))') ' progress: ',i,' / ',nqpath,'   eigen+overlap ',tq1-tq0,'  exchange ',tq2-tq1, &
+				'  Hamiltonian ',tq3-tq2,'  diagonalization+rest ',tq4-tq3
 			call flush(300)
 		end if
 		
-		if (dft .eq. "S") then
-		
-			deallocate(skq)
-		
-		end if
+		deallocate(skq)
 
 	end do q_loop
 
@@ -749,6 +890,20 @@ hbse(i2,j)= matrizelbsekq(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,rlat,
 	if (Node .eq. 0 .and. bsekpathcheckpoint) then
 		write(300,*) 'BSE q-path checkpoints restored:',checkpoints_restored
 		call flush(300)
+	end if
+
+	if (use_ff) then
+		ffdevall=ffdev
+#ifdef MPI
+		if (Nodes .gt. 1) then
+			call MPI_REDUCE(ffdev,ffdevall,1,MPI_REAL,MPI_MAX,0,MPI_COMM_WORLD,MPIError)
+		end if
+#endif
+		if (Node .eq. 0) then
+			write(300,'(A,ES9.2)') ' Form factors: max |<n k|m k> - delta_nm| of the BSE bands at k and k+Q '// &
+				'from F(R;0), the Q computed in this run: ',ffdevall
+			call flush(300)
+		end if
 	end if
 
 #ifdef MPI
@@ -780,6 +935,8 @@ hbse(i2,j)= matrizelbsekq(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,rlat,
 
 580 continue
 
+	if (use_ff) call ff_destroy(ffdat)
+
 	deallocate(energy,vector)
 	deallocate(kpt,kpt_bse,wannier_centers)
 	deallocate(qpt)
@@ -788,11 +945,7 @@ hbse(i2,j)= matrizelbsekq(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,q,rlat,
 	deallocate(rvec,hopmatrices)
 	deallocate(ihopmatrices,ovp,ffactor)
 	
-		if (dft .eq. "S") then
-		
-			deallocate(sk)
-		
-		end if	
+	deallocate(sk)
 
 	call cpu_time(tf)
 	call date_and_time(VALUES=values2)

@@ -9,6 +9,7 @@ module dielectric_models
 	public :: tpv_bulk_dielectric
 	public :: tpv_effective_2d_dielectric
 	public :: tpv_slab_coulomb_factor
+	public :: tpv_layer_g
 
 contains
 
@@ -175,5 +176,51 @@ pure real function trolle_pedersen_veniard_dielectric(q,thickness,kappa,q_tf, &
 	                                        epsilon_top_q,epsilon_bottom_q)
 
 end function trolle_pedersen_veniard_dielectric
+
+! Layer-resolved screened interaction of two identical sheets (the direct term of a bilayer, TPV_LAYERS = 2).
+!
+! One sheet is the TPV slab of thickness d, with the screened interaction W1(q) = u11(q)/eps1(q), u11 = F(q d)/q and eps1 the
+! TPV effective 2D dielectric function (the same one the monolayer uses). In the random-phase picture W1 = u11/(1 - chi u11), so
+! the sheet has the susceptibility chi = (1 - eps1)/u11. Two such sheets a distance s apart (their slabs do not overlap, s >= d)
+! interact bare through u11 within a sheet and u12(q) = exp(-q s) [sinh(q d/2)/(q d/2)]^2/q between the two; the screened
+! W = u (1 - chi u)^-1 of the symmetric and antisymmetric combinations (u+- = u11 +- u12) is
+!
+!   W+- = u+-/(1 - chi u+-) = u11 r+-/eps+-,   r+- = u+-/u11,   eps+- = 1 + (eps1 - 1) r+-,
+!   W_intra = (W+ + W-)/2,   W_inter = (W+ - W-)/2.
+!
+! The routine returns gi = q W_intra, gx = q W_inter (dimensionless, so that W = g/q has the units of F/(q eps) of v2dtpv). For
+! one sheet (s -> infinity: r- = 1, r+ = 1) it gives back F/eps1; at q -> 0 both go to 1/(1 + 2 (eps1 - 1)) = 1/eps+, the
+! unscreened 1/q of a 2D sheet; at large q W_inter dies as exp(-q s) while W_intra stays the single-sheet interaction.
+pure subroutine tpv_layer_g(q,thickness,sep,kappa,q_tf,hbar_omega_p,epsilon_top_q,epsilon_bottom_q,alpha,gi,gx)
+
+	implicit none
+
+	real,intent(in) :: q,thickness,sep,kappa,q_tf,hbar_omega_p,epsilon_top_q,epsilon_bottom_q,alpha
+	real,intent(out) :: gi,gx
+
+	real(kind=8) :: beta,f,sh,r12,rp,rm,e1,ep,em,wp,wm,qs
+
+	e1=dble(trolle_pedersen_veniard_dielectric(q,thickness,kappa,q_tf,hbar_omega_p,epsilon_top_q,epsilon_bottom_q,alpha))
+	f=dble(tpv_slab_coulomb_factor(q,thickness))
+	beta=abs(dble(q))*dble(thickness)
+	if (beta .lt. 1.0d-3) then
+		sh=1.0d0+beta**2/24.0d0
+	else
+		sh=sinh(0.5d0*beta)/(0.5d0*beta)
+	end if
+	qs=abs(dble(q))*dble(sep)
+	! u12/u11 = exp(-q s) sh^2 / F
+	r12=exp(-qs)*sh*sh/f
+	rp=1.0d0+r12
+	rm=1.0d0-r12
+	ep=1.0d0+(e1-1.0d0)*rp
+	em=1.0d0+(e1-1.0d0)*rm
+	wp=f*rp/ep
+	wm=f*rm/em
+	gi=real(0.5d0*(wp+wm))
+	gx=real(0.5d0*(wp-wm))
+
+end subroutine tpv_layer_g
+
 
 end module dielectric_models

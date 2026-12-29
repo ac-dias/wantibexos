@@ -8,12 +8,17 @@ program main
 	use input_variables
 	use hamiltonian_input_variables
 	use gwcor_mod, only: gwcor_on
-use bse_q_optics, only: rmn_check_centres
+	use bse_q_optics, only: rmn_check_centres
 	use basis_set_subs, only: basis_t, basis_set_read
+	use sym_model, only: sym_validate
+	use sym_checks, only: sym_run
+	use bse_realbasis, only: rb_input_check
 	implicit none
 	
 	integer :: erro,ibasis,nbasis
 	real:: t0,tf
+	logical :: rb_ok
+	character(len=400) :: rb_message
 	integer,dimension(8) :: values,values2
 
 	real,dimension(3,3) :: rlatv
@@ -52,6 +57,37 @@ use bse_q_optics, only: rmn_check_centres
 	call MPI_Finalize(MPIError)
 #endif
 	stop 'Rename BSE_RMAT_FILE to BSE_CENTER_FILE in the input'
+    end if
+
+	if (bsewf.and.(bse.or.bsekpath)) then
+		if (excwf0<1.or.excwff<excwf0.or.excwff>product(int(ngrid,8))*nv*nc) then
+			if (Node==0) write(*,*) 'BSE_WF needs 1 <= EXC_WF_I <= EXC_WF_F <= number of transitions'
+#ifdef MPI
+			call MPI_Finalize(MPIError)
+#endif
+			stop 1
+		end if
+	end if
+	call sym_validate(.false.)
+	if (bse_sym_check/='F') then
+		call sym_run(.false.,Node,Nodes)
+#ifdef MPI
+		call MPI_Finalize(MPIError)
+#endif
+		stop
+	end if
+
+! BSE_REAL= T: the k mesh must be symmetric under k -> -k (and the other options it cannot take are not used); tested
+! first, before anything is read or computed, by every rank
+    if (bse .and. bse_real .and. bse_sym/='ALL') then
+	call rb_input_check(ngrid,mshift,temp,exc,bsehamwrite .or. bsehamread,len_trim(bse_eph_file) > 0,rb_ok,rb_message)
+	if (.not. rb_ok) then
+	if (Node == 0) write(*,*) trim(rb_message)
+#ifdef MPI
+	call MPI_Finalize(MPIError)
+#endif
+	stop 1
+	end if
     end if
 
     if (Node == 0 ) then
@@ -275,10 +311,14 @@ use bse_q_optics, only: rmn_check_centres
          endif
 		if (temp .eq. 0.0) then
 		
-		call bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
-		     ebse0,ebsef,numbse,sme,ktol,params,kpaths,kpathsbse,orbw,ediel, &
-		     exc,mshift,coultype,ez,w,r0,lc,rk,meshtype,bsewf,excwf0,excwff,dtfull,cpol,tmcoef,&
-		     nocpf,fermishift,bsealgo,bsehamwrite,bsehamread,bsehamfile,dft,mag)
+		if (bse_sym=='PG'.or.bse_sym=='ALL') then
+			call sym_run(.false.,Node,Nodes)
+		else
+			call bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
+			     ebse0,ebsef,numbse,sme,ktol,params,kpaths,kpathsbse,orbw,ediel, &
+			     exc,mshift,coultype,ez,w,r0,lc,rk,meshtype,bsewf,excwf0,excwff,dtfull,cpol,tmcoef,&
+			     nocpf,fermishift,bsealgo,bsehamwrite,bsehamread,bsehamfile,dft,mag)
+		end if
 
                 if (Node == 0) then
 	 	  write(2077,*) "BSE and Single particle dielectric calculation finished"
@@ -286,6 +326,14 @@ use bse_q_optics, only: rmn_check_centres
 		endif
 
 			else
+
+			if (bse_real) then
+				if (Node == 0) write(*,*) 'BSE_REAL= T is not implemented for TEMP > 0 (the finite-temperature BSE solver); set BSE_REAL= F'
+#ifdef MPI
+				call MPI_ABORT(MPI_COMM_WORLD,1,MPIError)
+#endif
+				stop 1
+			end if
 
 			call bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		     ebse0,ebsef,numbse,sme,ktol,params,kpaths,kpathsbse,orbw,ediel, &

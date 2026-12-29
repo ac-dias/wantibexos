@@ -71,10 +71,12 @@ end function matrizelbsetemp
 
 function matrizelbsekqtemp(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1,ec1,ev1,vbc1 &
                        ,vbv1,kpt1,est2,ec2,ev2,vbc2,vbv2,kpt2,temp,dft,nvec,rvec,sk,skp,skq,skpq, &
-                       use_center_phase,centers) !funcao para calcular o elemento de matriz da matriz bse
+                       use_center_phase,centers,ffdat) !funcao para calcular o elemento de matriz da matriz bse
 
 	! The zero-temperature kernel matrizelbsekq, with the Coulomb terms
 	! weighted by the occupation differences fv-fc of the two transitions.
+
+	use bse_formfactor, only: ff_data
 
 	implicit none
 
@@ -100,6 +102,7 @@ function matrizelbsekqtemp(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,
 
 	logical :: use_center_phase
 	real,dimension(3,w90basis) :: centers
+	type(ff_data),intent(in) :: ffdat
 
 	real :: tolr
 
@@ -117,7 +120,7 @@ function matrizelbsekqtemp(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,
 
 	kernel= matrizelbsekq(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,q,rlat,est1,ec1,ev1,vbc1, &
 	         vbv1,kpt1,est2,ec2,ev2,vbc2,vbv2,kpt2,dft,nvec,rvec,sk,skp,skq,skpq, &
-	         use_center_phase,centers)
+	         use_center_phase,centers,ffdat)
 
 	if (est1(1) .eq. est2(1)) then
 

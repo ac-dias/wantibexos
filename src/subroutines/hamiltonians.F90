@@ -2,7 +2,7 @@ subroutine hamiltonian(w90basis,nvec,rvec,hopmatrices,ihopmatrices,ffactor,kx,ky
 
 	implicit none
 	
-	integer :: i,j
+	integer :: i,j,r
 	integer :: w90basis,nvec
 	real :: kx,ky,kz
 	real,dimension(nvec,w90basis,w90basis) :: hopmatrices,ihopmatrices
@@ -11,11 +11,13 @@ subroutine hamiltonian(w90basis,nvec,rvec,hopmatrices,ihopmatrices,ffactor,kx,ky
 	complex,dimension(nvec) :: kvecs
 	complex,parameter :: imag=cmplx(0.0,1.0)
 	integer,dimension(nvec) :: ffactor
+	complex :: ek
+	real :: fr
 
 
-		do i=1,nvec
+		do r=1,nvec
 
-		kvecs(i) = cmplx(0.0,(kx*rvec(i,1))+(ky*rvec(i,2))+(kz*rvec(i,3)))
+		kvecs(r) = cmplx(0.0,(kx*rvec(r,1))+(ky*rvec(r,2))+(kz*rvec(r,3)))
 
 
 		end do
@@ -23,9 +25,23 @@ subroutine hamiltonian(w90basis,nvec,rvec,hopmatrices,ihopmatrices,ffactor,kx,ky
 
 		htb = 0.0
 
-		do i=1,nvec
+		! H(k) = sum_R exp(i k.R) (H(R) + i Hi(R)) / ffactor(R), element by element and image by image in the order of the images.
+		! The whole-array form of this sum, htb=htb+exp(kvecs(r))*(hopmatrices(r,:,:)+imag*ihopmatrices(r,:,:))*(1.0/real(ffactor(r))),
+		! makes the compiler build N x N temporaries of the slices (on the stack of the thread): the same numbers, without the temporaries.
+		do r=1,nvec
 
-			htb=htb+exp(kvecs(i))*(hopmatrices(i,:,:)+imag*ihopmatrices(i,:,:))*(1.0/real(ffactor(i)))
+			ek = exp(kvecs(r))
+			fr = 1.0/real(ffactor(r))
+
+			do j=1,w90basis
+
+				do i=1,w90basis
+
+					htb(i,j) = htb(i,j)+ek*(hopmatrices(r,i,j)+imag*ihopmatrices(r,i,j))*fr
+
+				end do
+
+			end do
 
 		end do
 
@@ -35,7 +51,7 @@ end subroutine hamiltonian
 subroutine overlap(nbasis,nvec,rvec,s0,kx,ky,kz,stb) !escreve a matriz S(K)
 
 	implicit none
-	integer :: nbasis,nvec,i
+	integer :: nbasis,nvec,i,j,r
 	real,dimension(nvec,3) :: rvec
 	real :: kx,ky,kz
 	real,dimension(nvec,nbasis,nbasis) :: s0
@@ -43,19 +59,31 @@ subroutine overlap(nbasis,nvec,rvec,s0,kx,ky,kz,stb) !escreve a matriz S(K)
 	complex,parameter :: imag=cmplx(0.0,1.0)
 	
 	complex,dimension(nvec) :: kvecs
+	complex :: ek
 	
-	do i=1,nvec
+	do r=1,nvec
 
-	kvecs(i) = cmplx(0.0,(kx*rvec(i,1))+(ky*rvec(i,2))+(kz*rvec(i,3)))
+	kvecs(r) = cmplx(0.0,(kx*rvec(r,1))+(ky*rvec(r,2))+(kz*rvec(r,3)))
 	
 
 	end do
 	
 	stb= 0.0
 	
-	do i=1,nvec
+	! S(k) = sum_R exp(i k.R) S(R), without the N x N temporary of the whole-array form (see hamiltonian)
+	do r=1,nvec
 
-		stb=stb+exp(kvecs(i))*s0(i,:,:)
+		ek = exp(kvecs(r))
+
+		do j=1,nbasis
+
+			do i=1,nbasis
+
+				stb(i,j) = stb(i,j)+ek*s0(r,i,j)
+
+			end do
+
+		end do
 			
 	end do
 

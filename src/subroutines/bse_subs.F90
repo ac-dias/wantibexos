@@ -5,7 +5,7 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 	         use_center_grad,w90dat,centers,ffdat) !funcao para calcular o elemento de matriz da matriz bse
 
 	use bse_q_optics, only: rmn_data, rmn_bloch, center_phase_direct_vertices, center_phase_gradient_correction
-	use bse_formfactor, only: ff_data, ff_direct_vertices, ff_exchange_element
+	use bse_formfactor, only: ff_data, ff_direct_vertices, ff_exchange_element, ff_direct_vertices_l, ff_layer_contract
 	use bse_fastkernel, only: fk_active, fk_vertex, fk_slot, fk_qc_valid, fk_qc_nimg, fk_qc_k1, fk_qc_k2, fk_qc_ediel, &
 	                          fk_qc_tolr, fk_qc_coul, fk_qc_shift, fk_qc_wimg, fk_qc_w
 	use input_variables, only: bse_qfold
@@ -67,14 +67,19 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 	complex :: melem
 	real :: ang
 
-	complex :: a_od_p(3,w90basis,w90basis),a_od_m(3,w90basis,w90basis)
+	! heap arrays, allocated for BSE_CENTER_GRAD= T only: as automatic arrays (6 N^2 complex(single)) they were reserved on the stack of every
+	! thread that evaluates matrix elements, and the run needed KMP_STACKSIZE of several GB (N = 7000) also without the gradient correction
+	complex,allocatable :: a_od_p(:,:,:),a_od_m(:,:,:)
 	logical :: bloch_ok
 	character(len=256) :: bloch_msg
 	integer :: idiag
 
 	real :: vcoul1
+	logical :: layered
+	real,dimension(2) :: wl
+	complex,dimension(2) :: vcl,vvl
 
-	real :: vcoul,v2dk,v3diel,v3davg,v2dt,v2dtavg,v0dt,v2dt2
+	real :: vcoul,v2dk,v3diel,v3davg,v3daniso,v2dt,v2dtavg,v0dt,v2dt2
 	real :: v2dohono,v2drk,v1dt,v2d,v2diel,v2dlavg,v2davgtpv,v2dtpv
 	real :: v1d,v1diel
 
@@ -108,7 +113,18 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 
 	kpt2i=kpt2+gshift(:,img)
 
-	if (qhit) then
+	! TPV_LAYERS = 2 (3: debug), see matrizelbsekq: W of the pairs on the same layer (wl(1)) and on the two (wl(2))
+	layered = ffdat%direct .and. (ffdat%nlay .ge. 2)
+	if (layered) then
+		if (bse_qfold .gt. 1) stop 'TPV_LAYERS > 1 does not go with BSE_QFOLD > 1'
+		if (trim(coultype) .ne. "V2DTPV") stop 'TPV_LAYERS > 1 needs the Coulomb potential V2DTPV'
+		if (ffdat%nlay .eq. 3) then
+			wl=v2dtpv(kpt1,kpt2i,ediel,ngrid,rlat,tolr)
+		else
+			call v2dtpvl(kpt1,kpt2i,ediel,ngrid,rlat,tolr,wl)
+		end if
+		vcoul1=0.0
+	else if (qhit) then
 		vcoul1=fk_qc_w(img)
 	else
 	select case (coultype)
@@ -132,6 +148,10 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 	case("V3DLAVG")
 
 		vcoul1= v3davg(kpt1,kpt2i,ediel(2),rlat,ngrid,tolr)
+
+	case("V3DANISO")
+
+		vcoul1= v3daniso(kpt1,kpt2i,ediel,rlat,ngrid,tolr)
 		
 	case("V2D")
 
@@ -205,7 +225,15 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 
 	! same transition: <c|c> = <v|v> = 1 at q = 0; with BSE_QFOLD > 1 the other classes (q = -g != 0) go through the
 	! vertices below, which vanish for a crystal that has the unit-cell periodicity
-	if (est1(1) .eq. est2(1) .and. (bse_qfold .le. 1 .or. all(gshift(:,img) .eq. 0.0))) then
+	if (layered) then
+
+		! every pair of transitions, the diagonal ones too (the vertices at q = 0 sum over the layers to <c|c> <v|v> = 1)
+		call ff_direct_vertices_l(ffdat,kpt1-kpt2i,kpt2,est2(4),rlat, &
+			vbc1,vbc2,vbv1,vbv2,vcl,vvl)
+		melem=ff_layer_contract(wl,vcl,vvl)
+		if (est1(1) .eq. est2(1)) melem=melem+(ec1-ev1)
+
+	else if (est1(1) .eq. est2(1) .and. (bse_qfold .le. 1 .or. all(gshift(:,img) .eq. 0.0))) then
 
 
 		melem= (ec1-ev1) + vcoul1
@@ -268,6 +296,7 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 				! A(k) = sum_R exp(ik.R) r(R) at the states' mean kb = (kpt1+kpt2i)/2
 				! (the Bloch phases of R, not q), the diagonal less the centres, and
 				! the phase conjugated for the hole vertex
+				allocate(a_od_p(3,w90basis,w90basis),a_od_m(3,w90basis,w90basis))
 				call rmn_bloch(w90dat,0.5*(kpt1+kpt2i),rlat,a_od_p,bloch_ok,bloch_msg)
 				do idiag=1,w90basis
 					a_od_p(:,idiag,idiag)=a_od_p(:,idiag,idiag)-centers(:,idiag)
@@ -281,6 +310,7 @@ function matrizelbse(coultype,tolr,w90basis,ediel,lc,ez,w,r0,ngrid,rlat,est1,ec1
 				end do
 				call center_phase_gradient_correction(vbc1,vbc2,vbv1,vbv2, &
 					a_od_p,a_od_m,w90basis,kpt1-kpt2i,vc,vv,delta_k)
+				deallocate(a_od_p,a_od_m)
 				melem=vcoul1*(vc*vv+delta_k)
 			else
 				melem=vcoul1*vc*vv
@@ -733,6 +763,258 @@ subroutine bse_eigenvector_column_dist(dimse,excitonvec,lld,locr,locc,mb,nb,myro
 end subroutine bse_eigenvector_column_dist
 
 
+! ---- BSE_REAL= T: the same post-processing for the real eigenvectors of the real basis (bse_realbasis) ----
+! The optical amplitude is sum_r a_r h'_r, with h' = U^+ h (rb_vector) given by its real and imaginary parts.
+
+subroutine dielbsev_real(nthread,dimse,excitonvec,hre,him,activity)
+
+	use omp_lib
+	implicit none
+
+	integer :: dimse,nthread
+	real,dimension(dimse) :: activity
+	real,dimension(dimse) :: hre,him
+	real,dimension(dimse,dimse) :: excitonvec
+
+	integer :: i,j
+	double precision :: ar,ai
+
+	call OMP_SET_NUM_THREADS(nthread)
+
+	activity=0.0
+
+	!$OMP PARALLEL DO DEFAULT(NONE) &
+	!$OMP& SHARED(dimse, excitonvec, hre, him, activity) &
+	!$OMP& PRIVATE(i, j, ar, ai) SCHEDULE(STATIC)
+	do i=1,dimse
+		ar=0.0d0
+		ai=0.0d0
+		do j=1,dimse
+			ar=ar+dble(excitonvec(j,i))*dble(hre(j))
+			ai=ai+dble(excitonvec(j,i))*dble(him(j))
+		end do
+		activity(i)=real(ar*ar+ai*ai)
+	end do
+	!$OMP END PARALLEL DO
+
+end subroutine dielbsev_real
+
+
+subroutine dielbsep_real(nthread,dimse,excitonvec,h1re,h1im,h2re,h2im,activity)
+! Re( amplitude1 * conjg(amplitude2) )
+
+	use omp_lib
+	implicit none
+
+	integer :: dimse,nthread
+	real,dimension(dimse) :: activity
+	real,dimension(dimse) :: h1re,h1im,h2re,h2im
+	real,dimension(dimse,dimse) :: excitonvec
+
+	integer :: i,j
+	double precision :: a1r,a1i,a2r,a2i
+
+	call OMP_SET_NUM_THREADS(nthread)
+
+	activity=0.0
+
+	!$OMP PARALLEL DO DEFAULT(NONE) &
+	!$OMP& SHARED(dimse, excitonvec, h1re, h1im, h2re, h2im, activity) &
+	!$OMP& PRIVATE(i, j, a1r, a1i, a2r, a2i) SCHEDULE(STATIC)
+	do i=1,dimse
+		a1r=0.0d0
+		a1i=0.0d0
+		a2r=0.0d0
+		a2i=0.0d0
+		do j=1,dimse
+			a1r=a1r+dble(excitonvec(j,i))*dble(h1re(j))
+			a1i=a1i+dble(excitonvec(j,i))*dble(h1im(j))
+			a2r=a2r+dble(excitonvec(j,i))*dble(h2re(j))
+			a2i=a2i+dble(excitonvec(j,i))*dble(h2im(j))
+		end do
+		activity(i)=real(a1r*a2r+a1i*a2i)
+	end do
+	!$OMP END PARALLEL DO
+
+end subroutine dielbsep_real
+
+
+subroutine dielbsev_dist_real(dimse,excitonvec,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,hre,him,activity,MPIError)
+
+#ifdef MPI
+	use mpi
+#endif
+	implicit none
+
+	integer :: dimse,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,MPIError
+	integer :: li,lj,ig,jg
+	integer, external :: indxl2g
+	real,dimension(lld,*) :: excitonvec
+	real,dimension(dimse) :: hre,him
+	real,dimension(dimse) :: activity
+	double precision,allocatable,dimension(:,:) :: amplitude
+
+#ifdef MPI
+	allocate(amplitude(dimse,2))
+	amplitude = 0.0d0
+
+	do lj=1,locc
+		jg = indxl2g(lj,nb,mycol,0,npcol)
+		if (jg <= dimse) then
+			do li=1,locr
+				ig = indxl2g(li,mb,myrow,0,nprow)
+				if (ig <= dimse) then
+					amplitude(jg,1) = amplitude(jg,1) + dble(excitonvec(li,lj))*dble(hre(ig))
+					amplitude(jg,2) = amplitude(jg,2) + dble(excitonvec(li,lj))*dble(him(ig))
+				end if
+			end do
+		end if
+	end do
+
+	call MPI_ALLREDUCE(MPI_IN_PLACE,amplitude,2*dimse,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,MPIError)
+	if (MPIError /= MPI_SUCCESS) call bse_mpi_collective_abort('distributed BSE optical amplitude',MPIError)
+	activity = real(amplitude(:,1)*amplitude(:,1)+amplitude(:,2)*amplitude(:,2))
+	deallocate(amplitude)
+#else
+	activity = 0.0
+	stop "Distributed BSE postprocessing requires MPI"
+#endif
+
+end subroutine dielbsev_dist_real
+
+
+subroutine dielbsep_dist_real(dimse,excitonvec,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,h1re,h1im,h2re,h2im,activity,MPIError)
+
+#ifdef MPI
+	use mpi
+#endif
+	implicit none
+
+	integer :: dimse,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,MPIError
+	integer :: li,lj,ig,jg
+	integer, external :: indxl2g
+	real,dimension(lld,*) :: excitonvec
+	real,dimension(dimse) :: h1re,h1im,h2re,h2im
+	real,dimension(dimse) :: activity
+	double precision,allocatable,dimension(:,:) :: amplitude
+
+#ifdef MPI
+	allocate(amplitude(dimse,4))
+	amplitude = 0.0d0
+
+	do lj=1,locc
+		jg = indxl2g(lj,nb,mycol,0,npcol)
+		if (jg <= dimse) then
+			do li=1,locr
+				ig = indxl2g(li,mb,myrow,0,nprow)
+				if (ig <= dimse) then
+					amplitude(jg,1) = amplitude(jg,1) + dble(excitonvec(li,lj))*dble(h1re(ig))
+					amplitude(jg,2) = amplitude(jg,2) + dble(excitonvec(li,lj))*dble(h1im(ig))
+					amplitude(jg,3) = amplitude(jg,3) + dble(excitonvec(li,lj))*dble(h2re(ig))
+					amplitude(jg,4) = amplitude(jg,4) + dble(excitonvec(li,lj))*dble(h2im(ig))
+				end if
+			end do
+		end if
+	end do
+
+	call MPI_ALLREDUCE(MPI_IN_PLACE,amplitude,4*dimse,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,MPIError)
+	if (MPIError /= MPI_SUCCESS) call bse_mpi_collective_abort('distributed BSE optical amplitude',MPIError)
+	activity = real(amplitude(:,1)*amplitude(:,3)+amplitude(:,2)*amplitude(:,4))
+	deallocate(amplitude)
+#else
+	activity = 0.0
+	stop "Distributed BSE postprocessing requires MPI"
+#endif
+
+end subroutine dielbsep_dist_real
+
+
+subroutine bse_eigenvector_column_dist_real(dimse,excitonvec,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,icol,eigvec,MPIError)
+
+#ifdef MPI
+	use mpi
+#endif
+	implicit none
+
+	integer :: dimse,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,icol,MPIError
+	integer :: li,lj,ig,jg
+	integer, external :: indxl2g
+	real,dimension(lld,*) :: excitonvec
+	real,dimension(dimse) :: eigvec
+
+#ifdef MPI
+	eigvec = 0.0
+
+	do lj=1,locc
+		jg = indxl2g(lj,nb,mycol,0,npcol)
+		if (jg == icol) then
+			do li=1,locr
+				ig = indxl2g(li,mb,myrow,0,nprow)
+				if (ig <= dimse) eigvec(ig) = excitonvec(li,lj)
+			end do
+		end if
+	end do
+
+	call MPI_ALLREDUCE(MPI_IN_PLACE,eigvec,dimse,MPI_REAL,MPI_SUM,MPI_COMM_WORLD,MPIError)
+	if (MPIError /= MPI_SUCCESS) call bse_mpi_collective_abort('distributed BSE eigenvector',MPIError)
+#else
+	eigvec = 0.0
+	stop "Distributed BSE postprocessing requires MPI"
+#endif
+
+end subroutine bse_eigenvector_column_dist_real
+
+
+subroutine bse_elpa_bounds_real(dimse,excitonvec,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,emin,emax,etrace,MPIError)
+! bse_elpa_bounds for the real symmetric matrix of BSE_REAL= T
+
+#ifdef MPI
+	use mpi
+#endif
+	implicit none
+
+	integer :: dimse,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,MPIError
+	integer :: li,lj,ig,jg
+	integer, external :: indxl2g
+	real,dimension(lld,*) :: excitonvec
+	real(kind=8) :: emin,emax,etrace
+	real(kind=8),allocatable,dimension(:,:) :: acc
+
+	emin = 0.0d0
+	emax = 0.0d0
+	etrace = 0.0d0
+#ifdef MPI
+	allocate(acc(dimse,2))
+	acc = 0.0d0
+
+	do lj=1,locc
+		jg = indxl2g(lj,nb,mycol,0,npcol)
+		do li=1,locr
+			ig = indxl2g(li,mb,myrow,0,nprow)
+			if (ig <= dimse .and. jg <= dimse) then
+				if (ig == jg) then
+					acc(ig,2) = real(excitonvec(li,lj),kind=8)
+				else
+					acc(ig,1) = acc(ig,1) + abs(real(excitonvec(li,lj),kind=8))
+				end if
+			end if
+		end do
+	end do
+
+	call MPI_ALLREDUCE(MPI_IN_PLACE,acc,2*dimse,MPI_DOUBLE_PRECISION,MPI_SUM,MPI_COMM_WORLD,MPIError)
+	if (MPIError /= MPI_SUCCESS) call bse_mpi_collective_abort('BSE Hamiltonian bounds',MPIError)
+
+	emin = minval(acc(:,2)-acc(:,1))
+	emax = maxval(acc(:,2)+acc(:,1))
+	etrace = sum(acc(:,2))
+	deallocate(acc)
+#else
+	stop "Distributed BSE postprocessing requires MPI"
+#endif
+
+end subroutine bse_elpa_bounds_real
+
+
 subroutine bse_elpa_bounds(dimse,excitonvec,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,emin,emax,etrace,MPIError)
 ! Gershgorin bounds [emin, emax] and trace of the distributed Hermitian BSE matrix (both triangles stored),
 ! taken before ELPA overwrites it: bse_elpa_verify uses them to catch a solver that returns wrong eigenvalues
@@ -818,6 +1100,8 @@ subroutine bse_elpa_verify(dimse,nstates,w,emin,emax,etrace,iam,ok)
 	if (.not. ok .and. iam == 0) then
 		write(*,*) 'The ELPA solver gave wrong eigenvalues.  The 2-stage solver (BSE_ALGO= elpa2) did so with an ELPA 2025.06'
 		write(*,*) 'built by gfortran 15 at -O2 (its vectorizer): rebuild ELPA with -fno-tree-vectorize, or use BSE_ALGO= elpa1.'
+		! the caller aborts every rank next: output still in the buffer of this rank would be lost
+		call flush(6)
 	end if
 
 end subroutine bse_elpa_verify

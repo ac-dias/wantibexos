@@ -3,7 +3,7 @@ OMP=-fopenmp -mcmodel=large
 LIBS=-L${MKLROOT}/lib/intel64 -Wl,--no-as-needed -lmkl_gf_lp64 -lmkl_gnu_thread -lmkl_core  -lgomp -lpthread -lm -ldl
 EXTRA=-Wno-argument-mismatch -Wunderflow -Werror=line-truncation -DMKL
 DIR="./bin/"
-COND=-cpp -O2
+COND=-cpp -O2 -ffree-line-length-none
 
 
 
@@ -11,3 +11,7 @@ COND=-cpp -O2
 
 
  
+
+# Optional spglib support. Set SPGLIB_FCFLAGS=-DSPGLIB and supply -L... -lsymspg at link time.
+SPGLIB_FCFLAGS ?=
+SPGLIB_LDFLAGS ?=

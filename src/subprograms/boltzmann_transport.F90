@@ -8,6 +8,7 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
 	use mpi_kdist
 	use basis_set_subs, only: basis_t, basis_set_read
 	use input_variables, only: basisset
+	use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
 	implicit none
 
 	type(basis_t) :: basis
@@ -428,7 +429,7 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
    			
    	 		do j=1,3
    	
-   			 if ( isnan(seij(i,j)) ) then
+   			 if ( ieee_is_nan(seij(i,j)) ) then
    		
    			  seij(i,j) = 0.0
    		
@@ -462,7 +463,7 @@ subroutine boltztransport(nthreads,outputfolder,ngrid,nsteps,smeboltz,params,exc
    	!do i=1,nmu
    	 ! do j=1,3
    	
-   	!	if ( isnan(seij(i,j)) ) then
+   	!	if ( ieee_is_nan(seij(i,j)) ) then
    		
    	!		seij(i,j) = 0.0
    		

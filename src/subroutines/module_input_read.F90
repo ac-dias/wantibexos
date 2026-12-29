@@ -453,7 +453,7 @@ module input_variables
 	logical :: spec
 	logical :: berryk,berrybz
 	logical :: pponly
-	logical :: bsewf
+	logical :: bsewf,bse_wf_export
 	logical :: bsehamwrite,bsehamread
 	logical :: bsekpathcheckpoint
 	logical :: tmcoef
@@ -470,8 +470,19 @@ module input_variables
 	real :: ez,w,lc,r0
 	real :: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha
 	logical :: tpv_cellavg
+	integer :: tpv_layers = 1
+	real :: tpv_layersep = -1.0
 	integer :: bse_qfold = 1
 	integer :: bse_nstates = 0
+	character(len=16) :: bse_sym = 'NONE'
+	character(len=1024) :: bse_sym_group = 'AUTO'
+	character(len=1024) :: bse_sym_irreps = 'ALL'
+	character(len=16) :: bse_sym_check = 'F'
+	real(kind=8) :: bse_sym_tol = 1.0d-3
+	real(kind=8) :: bse_sym_htol = 5.0d-3
+	logical :: bse_sym_strict = .false.
+	logical :: bse_sym_average = .false.
+	logical :: bse_real = .false.
 	real :: st,phavg,temp
 	
 	real :: ctemp,tmax,eg,egd
@@ -533,7 +544,11 @@ subroutine input_read
 	use hamiltonian_input_variables
 	implicit none
 
-	character(len=70) :: a,b
+	character(len=70) :: a
+	character(len=1024) :: b
+	character(len=1024) :: rawline
+	character(len=1024) :: ediel_input
+	logical :: hasline
 	character(len=70) :: add
 	integer :: erro
 	integer :: ic
@@ -622,6 +637,7 @@ subroutine input_read
 	pponly = .false.
 	
 	bsewf = .false.
+	bse_wf_export = .false.
 
 	bsehamwrite = .false.
 	bsehamread = .false.
@@ -666,6 +682,7 @@ subroutine input_read
 	ediel(1) = 1.0
 	ediel(2) = 1.0
 	ediel(3) = 1.0
+	ediel_input = '1.0'
 	ez = 1.0
 	w = 0.0
 	lc = 1.0
@@ -680,10 +697,24 @@ subroutine input_read
 	tpv_alpha = 1.5
 	! W averaged over every k-grid cell near q = 0 (not only the q = 0 cell): off = the old point values
 	tpv_cellavg = .false.
+	! layer-resolved direct term (BSE_FF): 1 = one slab (TPV_THICKNESS), 2 = two sheets of thickness TPV_THICKNESS, interlayer distance
+	! TPV_LAYERSEP (A; <= 0: from the orbital centres), coupled by the two-sheet RPA built on the screening of one sheet
+	tpv_layers = 1
+	tpv_layersep = -1.0
 	! direct BSE kernel of an M x M supercell run: sum over the M^2 classes of the transfer q + Gamma_SC/Gamma_UC (M = BSE_QFOLD); 1 = the shortest image only
 	bse_qfold = 1
 	! number of lowest BSE eigenpairs computed by ELPA, cheevr and cheevx (BSE_NSTATES=); 0 = all of them
 	bse_nstates = 0
+	! BSE Hamiltonian in the real time-reversal basis (real symmetric matrix, half of the memory)
+	bse_sym = 'NONE'
+	bse_sym_group = 'AUTO'
+	bse_sym_irreps = 'ALL'
+	bse_sym_check = 'F'
+	bse_sym_tol = 1.0d-3
+	bse_sym_htol = 5.0d-3
+	bse_sym_strict = .false.
+	bse_sym_average = .false.
+	bse_real = .false.
 
 	st = 0.0
 	phavg = 0.0 
@@ -753,8 +784,11 @@ subroutine input_read
 
 	do 
 
-	read(*,*,iostat=erro) a,b
+	! one input line, KEY= value, with any number of blanks (or none) around the key, the = and the value
+	read(*,'(A)',iostat=erro) rawline
 	if (erro/=0) exit
+	call input_split_line(rawline,a,b,hasline)
+	if (.not. hasline) cycle
 
 	select case (a)
 
@@ -1021,6 +1055,14 @@ subroutine input_read
 
 		read(b,*) tpv_cellavg
 
+	case ("TPV_LAYERS=")
+
+		read(b,*) tpv_layers
+
+	case ("TPV_LAYERSEP=")
+
+		read(b,*) tpv_layersep
+
 	case ("BSE_QFOLD=")
 
 		read(b,*) bse_qfold
@@ -1037,6 +1079,26 @@ subroutine input_read
 			stop
 		end if
 
+	case ("BSE_SYM=")
+		bse_sym = b
+	case ("BSE_SYM_GROUP=")
+		bse_sym_group = b
+	case ("BSE_SYM_IRREPS=")
+		bse_sym_irreps = b
+	case ("BSE_SYM_CHECK=")
+		bse_sym_check = b
+	case ("BSE_SYM_TOL=")
+		read(b,*) bse_sym_tol
+	case ("BSE_SYM_HTOL=")
+		read(b,*) bse_sym_htol
+	case ("BSE_SYM_STRICT=")
+		read(b,*) bse_sym_strict
+	case ("BSE_SYM_AVERAGE=")
+		read(b,*) bse_sym_average
+	case ("BSE_REAL=")
+
+		read(b,*) bse_real
+
 	case ("TMCOEF=")
 
 		read(b,*) tmcoef
@@ -1049,6 +1111,9 @@ subroutine input_read
 	
 		read(b,*) excwf0
 		
+	case ("BSE_WF_EXPORT=")
+		read(b,*) bse_wf_export
+
 	case ("BSE_WF=")
 	
 		read(b,*) bsewf					
@@ -1198,7 +1263,8 @@ subroutine input_read
 
 	case ("EDIEL=")
 
-		read(b,*) ediel(2) 		
+		! COULOMB_POT can occur later in the file.
+		ediel_input = b
 
 	case ("EDIEL_B=")
 
@@ -1380,10 +1446,117 @@ subroutine input_read
 
 	end do
 
-
-
-
+	if (bse_wf_export) bsewf=.true.
+	if (coultype=='V3DANISO') then
+		call read_ediel_diagonal(ediel_input,ediel)
+	else
+		read(ediel_input,*) ediel(2)
+	end if
 end subroutine input_read
+
+
+subroutine read_ediel_diagonal(value,diag)
+	use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+	implicit none
+	character(*),intent(in) :: value
+	real,intent(out) :: diag(3)
+	character(len=len(value)+2) :: fields
+	character :: extra
+	integer :: io
+
+	! A slash terminates the list-directed read, leaving missing entries
+	! at zero. The extra field detects more than three components.
+	fields=trim(adjustl(value))//' /'
+	diag=0.
+	extra=' '
+	if (scan(value,'/*')/=0) goto 100
+	read(fields,*,iostat=io) diag,extra
+	if (io/=0 .or. extra/=' ') goto 100
+	if (scan(trim(adjustl(value)),' ,')==0) diag=diag(1)
+	if (all(ieee_is_finite(diag)).and.all(diag>0.)) return
+100	write(*,'(a)') 'V3DANISO requires EDIEL= eps_xx eps_yy eps_zz or one isotropic value, all finite and positive'
+	stop 1
+end subroutine read_ediel_diagonal
+
+
+subroutine input_split_line(line,key,val,found)
+
+	! One line of the input file, KEY= value.  Blanks and tabs around the key, the "=" and the value are free (the
+	! value can follow the "=" directly, and "KEY =value" is read as well); the key can be written in lower case; a
+	! comment starts at # or ! outside of quotes; blank and comment lines are skipped (found = .false.).
+	! key comes back in upper case with its "=" (the form of the cases of input_read), val as the value: the text
+	! between matching quotes, the EDIEL list, or the first blank-delimited word (including "/" in unquoted paths).
+
+	implicit none
+
+	character(len=*),intent(in) :: line
+	character(len=*),intent(out) :: key,val
+	logical,intent(out) :: found
+
+	character(len=len(line)) :: work,rest
+	integer :: i,n,ieq,iend
+	logical :: inq
+	character(len=1) :: quote,c
+
+	key = ''
+	val = ''
+	found = .false.
+	work = line
+
+	! tabs and carriage returns are blanks; cut the comment
+	inq = .false.
+	quote = ' '
+	n = len_trim(work)
+	do i=1,n
+		c = work(i:i)
+		if (c == char(9) .or. c == char(13)) then
+			work(i:i) = ' '
+		else if (inq) then
+			if (c == quote) inq = .false.
+		else if (c == '"' .or. c == "'") then
+			inq = .true.
+			quote = c
+		else if (c == '#' .or. c == '!') then
+			work(i:) = ' '
+			exit
+		end if
+	end do
+	work = adjustl(work)
+	if (len_trim(work) == 0) return
+	found = .true.
+
+	ieq = index(work,'=')
+	if (ieq > 0) then
+		key = trim(adjustl(work(1:ieq-1)))//'='
+		rest = adjustl(work(ieq+1:))
+	else
+		ieq = index(work,' ')
+		key = work(1:ieq-1)
+		rest = adjustl(work(ieq:))
+	end if
+	do i=1,len(key)
+		c = key(i:i)
+		if (c >= 'a' .and. c <= 'z') key(i:i) = achar(iachar(c)-32)
+	end do
+
+	if (len_trim(rest) == 0) return
+	c = rest(1:1)
+	if (c == '"' .or. c == "'") then
+		iend = index(rest(2:),c)
+		if (iend == 0) then
+			val = rest(2:)
+		else if (iend > 1) then
+			val = rest(2:iend)
+		end if
+	else if (key=='EDIEL=') then
+		val = rest
+	else
+		iend = index(rest,' ')
+		if (iend == 0) iend = len(rest)+1
+		val = rest(1:iend-1)
+	end if
+
+end subroutine input_split_line
 
 subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		     ebse0,ebsef,numbse,sme,ktol,params,kpaths,kpathsbse,orbw,ediel, &
@@ -1401,7 +1574,9 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 #ifdef MPI
         use mpi
 #endif
-	use input_variables, only: lorbtxt,tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates, &
+	use input_variables, only: lorbtxt,bse_sym,bse_sym_group,bse_sym_irreps,bse_sym_check,bse_sym_tol,bse_sym_htol,bse_sym_strict, &
+				   bse_sym_average,bse_real,bse_wf_export,tpv_layers,tpv_layersep, &
+				   tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates, &
 				   gwcorflag,efmassalgo,projalgo,lorbit,basisset,bsecenterfile,bseff,bsefffile, &
 				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype
 	use hamiltonian_input_variables, only: paramsformat
@@ -1528,6 +1703,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A7,L1)")  "BERRY= ",berryk
 	write(unitout,"(A9,L1)")  "PP_ONLY= ",pponly
 	write(unitout,"(A8,L1)") "BSE_WF= ",bsewf	
+	write(unitout,"(A,L1)") "BSE_WF_EXPORT= ",bse_wf_export
 	write(unitout,"(A14,L1)") "BSE_HAM_SAVE= ",bsehamwrite
 	write(unitout,"(A14,L1)") "BSE_HAM_READ= ",bsehamread
 	write(unitout,"(A14,A70)") "BSE_HAM_FILE= ",bsehamfile
@@ -1579,6 +1755,15 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A13,G0.7)") "BSE_EPH_ETA= ",bse_eph_eta
 	write(unitout,"(A14,G0.7)") "BSE_EPH_TEMP= ",bse_eph_temp
 	write(unitout,"(A14,I0)") "BSE_NSTATES= ", bse_nstates
+	write(unitout,"(A)") "BSE_SYM= "//trim(bse_sym)
+	write(unitout,"(A)") "BSE_SYM_GROUP= "//trim(bse_sym_group)
+	write(unitout,"(A)") "BSE_SYM_IRREPS= "//trim(bse_sym_irreps)
+	write(unitout,"(A)") "BSE_SYM_CHECK= "//trim(bse_sym_check)
+	write(unitout,"(A13,G0.7)") "BSE_SYM_TOL= ",bse_sym_tol
+	write(unitout,"(A14,G0.7)") "BSE_SYM_HTOL= ",bse_sym_htol
+	write(unitout,"(A16,L1)") "BSE_SYM_STRICT= ",bse_sym_strict
+	write(unitout,"(A17,L1)") "BSE_SYM_AVERAGE= ",bse_sym_average
+	write(unitout,"(A11,L1)") "BSE_REAL= ", bse_real
 	write(unitout,"(A15,A12)") "BSE_KPATH_MPI= ", bsekpathmpi
 	write(unitout,"(A22,L1)") "BSE_KPATH_CHECKPOINT= ", bsekpathcheckpoint
 	write(unitout,"(A27,A70)") "BSE_KPATH_CHECKPOINT_FILE= ", bsekpathcheckpointfile
@@ -1602,15 +1787,21 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A8,G0.7)") "W_COUL= ",w
 	write(unitout,"(A4,G0.7)") "LC= ",lc
 	write(unitout,"(A5,G0.7)") "R_0= ",r0
-	write(unitout,"(A9,G0.7)") "EDIEL_T= ", ediel(1)
-	write(unitout,"(A9,G0.7)") "EDIEL_B= ", ediel(3)
-	write(unitout,"(A7,G0.7)") "EDIEL= ", ediel(2)
+	if (coultype=='V3DANISO') then
+		write(unitout,"(A6,3(1X,G0.7))") "EDIEL=",ediel
+	else
+		write(unitout,"(A9,G0.7)") "EDIEL_T= ", ediel(1)
+		write(unitout,"(A9,G0.7)") "EDIEL_B= ", ediel(3)
+		write(unitout,"(A7,G0.7)") "EDIEL= ", ediel(2)
+	end if
 	write(unitout,"(A11,G0.7)") "TPV_KAPPA= ",tpv_kappa
 	write(unitout,"(A9,G0.7)") "TPV_QTF= ",tpv_qtf
 	write(unitout,"(A9,G0.7)") "TPV_HWP= ",tpv_hwp
 	write(unitout,"(A15,G0.7)") "TPV_THICKNESS= ",tpv_thickness
 	write(unitout,"(A11,G0.7)") "TPV_ALPHA= ",tpv_alpha
 	write(unitout,"(A14,L2)") "TPV_CELLAVG= ",tpv_cellavg
+	write(unitout,"(A12,I0)") "TPV_LAYERS= ",tpv_layers
+	write(unitout,"(A14,G0.7)") "TPV_LAYERSEP= ",tpv_layersep
 	write(unitout,"(A12,I0)") "BSE_QFOLD= ",bse_qfold
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR BSE with Temperature Effects"
@@ -1693,6 +1884,25 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	!write(unitout,*)
 
 	write(unitout,*)
+	write(unitout,*) "ENVIRONMENT VARIABLES"
+	write(unitout,*)
+	call env_out("WTB_KERNEL","fast")
+	call env_out("WTB_SYMMETRY","on")
+	call env_out("WTB_SYM_TOL","0.003")
+	call env_out("WTB_SYM_CLUSTER","WTB_SYM_TOL")
+	write(unitout,*)
     call flush(unitout)
+
+contains
+
+	subroutine env_out(name,default)
+		! the value in the environment, or the default the code takes without it
+		character(len=*),intent(in) :: name,default
+		character(len=256) :: val
+		val = ''
+		call get_environment_variable(name,val)
+		if (len_trim(val) == 0) val = default
+		write(unitout,"(A)") name//"= "//trim(val)
+	end subroutine env_out
 
 end subroutine param_out

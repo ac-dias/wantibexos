@@ -19,12 +19,17 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 	use omp_lib
 	use hamiltonian_input_variables
-	use input_variables, only: basisset, bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bseffecut, sysdim, bse_qfold, bse_nstates, &
-		bse_eph_file, bse_eph_eta, bse_eph_temp
+	use input_variables, only: basisset, bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bseffecut, sysdim, bse_qfold, bse_nstates, bse_real, &
+		bse_eph_file, bse_eph_eta, bse_eph_temp, tpv_layers, tpv_layersep, tpv_thickness
+	use bse_realbasis
+	use bse_tables
+	use input_variables, only: bse_sym_average
+	use sym_model, only: sym_centres,sym_prepare,sym_share,sym_open_log,sym_state
+	use bse_symmetry
 	use bse_q_optics, only: rmn_data, rmn_read, rmn_destroy, rmn_centers, &
 		center_phase_build, rmn_apply_q0_optical_correction, rmn_dfts_dipoles
 	use bse_formfactor, only: ff_data, ff_read, ff_destroy, ff_setup_check, ff_mesh_check, &
-		ff_overlap_check, ff_exchange_setup
+		ff_overlap_check, ff_exchange_setup, ff_set_layers
 	use basis_set_subs, only: basis_t, basis_set_read
 	use bse_fastkernel, only: fk_active, fk_vertex, fk_setup, fk_free
 	use bse_eph, only: eph_data, eph_read, eph_destroy, eph_build_kplusq, &
@@ -73,7 +78,6 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	real :: a,r0,ed,ec,ev,egap
 
 	integer :: ngkpt
-	real,allocatable,dimension(:,:) :: vecres
 		
 	!real,dimension(3) :: shift !shift no mhkpack
 
@@ -110,6 +114,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	type(ff_data) :: ffdat
 	logical :: use_ff,ff_ok
 	character(len=256) :: ff_message
+	real :: laysep
 	! WTB_KERNEL= fast (default) | old | check: the DFT=S direct kernel from the vertex table of bse_fastkernel,
 	! the per-element sandwich of sandwich_phase, or both on a sample of elements (then fast)
 	character(len=16) :: kmode
@@ -196,7 +201,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	integer :: numroc, indxl2g
 	! ELPA solver (BSE_ALGO= elpa, elpa1, elpa2) and the number of lowest eigenpairs it computes (BSE_NSTATES=)
 	logical :: use_elpa
-	integer :: elpa_stage, nstates
+	integer :: elpa_stage, nstates, elpa_hold
 	integer,dimension(3) :: bseham_metadata
 	character(len=160) :: bseham_path
 #ifdef MPI
@@ -218,6 +223,38 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	complex, allocatable :: hbse_work(:,:)
 	integer :: io_eph, iomega
 
+	! BSE_REAL= T: the Hamiltonian in the time-reversal real basis (bse_realbasis), a real symmetric matrix
+	logical :: use_real,rb_ok,rb_full
+	! symmetry of the system, written to the log
+	type(sym_group) :: sym_g
+	real(kind=8),allocatable,dimension(:,:) :: sym_tau
+	character(len=8),allocatable,dimension(:) :: sym_spec
+	integer,allocatable,dimension(:) :: sym_lq
+	logical :: sym_have_pos,sym_have_lab
+	character(len=256) :: symflag
+	real(kind=8) :: symtol,symclu
+	integer :: symerr
+	real,allocatable,dimension(:,:) :: hbse_r,hbse_dist_r,hbse_eigenvectors_r,Zr
+	real,allocatable,dimension(:) :: WORKr
+	character(len=8) :: bse_eigname
+	real,allocatable,dimension(:,:) :: hv_re,hv_im
+	real,allocatable,dimension(:) :: rb_rvec,rb_w
+	complex,allocatable,dimension(:) :: rb_cvec
+	complex,allocatable,dimension(:,:) :: rb_vsc
+	integer,allocatable,dimension(:) :: rb_kb
+	integer :: rb_nself,rb_nmis,rbu,rbv,rbk,rbnr,rbnc
+	real :: rb_devmax,rb_tgdev,rb_eref
+	! time-reversal representation (rb_tr_rep): mode 1 U = 1, mode 2 spin flip; Kramers partners of the transitions
+	integer :: rb_mode
+	integer,allocatable,dimension(:) :: rb_pmap,rb_tbar,rb_sig
+	real,allocatable,dimension(:) :: rb_psgn
+	real :: rb_dev1,rb_dev2,rb_devo,rb_deve_k,rb_devo_k,rb_kdev
+	integer :: rbj,rbic,rbiv
+	real :: blk(2,2),blkt(2,2)
+#ifdef ELPA
+	real,allocatable,dimension(:,:) :: elpa_eigenvectors_r
+#endif
+
 	!call input_read
 
 	! INPUT : lendo os parametros do modelo de tight-binding
@@ -238,28 +275,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
     if (Node == 0) then
 	OPEN(UNIT=300, FILE=trim(outputfolder)//"log_bse_optics.dat",STATUS='unknown', IOSTAT=erro)
     	if (erro/=0) stop "Error opening log_bse-diel output file"
-	OPEN(UNIT=301, FILE=trim(outputfolder)//"bse_oscf.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening bse_oscf.dat output file"
-    	OPEN(UNIT=302, FILE=trim(outputfolder)//"bse_oscf-pol.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening bse_oscf-pol.dat output file"	
-
-
-	OPEN(UNIT=401, FILE=trim(outputfolder)//"ipa_oscf.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening ipa_oscf.dat output file"
-    	
-    	
-    	if (tmcoef) then
-    	OPEN(UNIT=402, FILE=trim(outputfolder)//"tm_coef.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening tm_coef output file"
-    	OPEN(UNIT=404, FILE=trim(outputfolder)//"tm_coef-pol.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening tm_coef-pol output file"    	
-    	else
-    	 continue
-    	end if    
-    	
-    	OPEN(UNIT=403, FILE=trim(outputfolder)//"ipa_oscf-pol.dat",STATUS='unknown', IOSTAT=erro)
-    	if (erro/=0) stop "Error opening ipa_oscf-pol.dat output file"	
-
+	call open_bse_tables(outputfolder,tmcoef)
     endif
 
 	!OPEN(UNIT=500, FILE=trim(outputfolder)//"log_bse-matrix.dat",STATUS='unknown', IOSTAT=erro)
@@ -281,6 +297,15 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	case ("S")
 		
 	call hamiltonian_nort_input_read(200,params)
+	if (bse_sym_average) then
+		block
+			type(sym_state) :: state
+			call sym_open_log(300)
+			call sym_prepare(state,rmn,ffdat,.false.)
+			if (bseff) call ff_destroy(ffdat)
+			call sym_open_log(6)
+		end block
+	end if
 	
 	
 	case default
@@ -301,22 +326,18 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	!parametros do calculo
 
 
-	!dtfull = .false.
-	!cpol = .true.
-
-
-	write(301,*) "#","  ", "exciton energy","  ","xx","  ","yy","  ","zz"," ","xy","  ","xz","  ","yz"
-	write(302,*) "#","  ", "exciton energy","  ","xx","  ","yy","  ","zz"," ","sp","  ","sm"	
-
     endif
 
 #ifdef MPI
       call mpi_barrier(MPI_COMM_WORLD,MPIError)
       call bcast_hamil()
+      if (bse_sym_average) call sym_share(rmn,Node)
 #endif
 
 	! basis set of the Hamiltonian
 	call basis_set_read(basisset,w90basis,systype,basis)
+	! BSE_SYM_AVERAGE= T: the averaged model has its own centres
+	if (allocated(sym_centres)) basis%pos = sym_centres
 
 	! BSE_CENTER_FILE, the position matrix <m,0|r|n,R> of the basis (DFT=W:
 	! Wannier90's seedname_r.dat; DFT=S: siesta2wtb.py --rmatrix): the optical
@@ -337,7 +358,8 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	allocate(wannier_centers(3,w90basis))
 	wannier_centers=0.0
 	if (use_rmn) then
-		call rmn_read(trim(bsecenterfile),rmn,rmn_ok,rmn_message)
+		rmn_ok=.true.
+		if (.not.bse_sym_average) call rmn_read(trim(bsecenterfile),rmn,rmn_ok,rmn_message)
 		if (.not. rmn_ok) then
 			write(*,*) trim(rmn_message)
 			stop 'Unable to initialize the Wannier position data'
@@ -377,6 +399,21 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			stop 'Unable to initialize the form factors (BSE_FF_FILE)'
 		end if
 		ffdat%direct=.true.
+		! TPV_LAYERS = 2: the direct term resolves the two layers of the bilayer (V2DTPV of two sheets, see v2dtpvl)
+		if (tpv_layers .gt. 1) then
+			if (bse_real) stop 'TPV_LAYERS > 1 is not implemented with BSE_REAL= T'
+			call ff_set_layers(ffdat,tpv_layers,laysep,ff_ok,ff_message)
+			if (.not. ff_ok) then
+				write(*,*) trim(ff_message)
+				stop 'Unable to set up the layers (TPV_LAYERS)'
+			end if
+			if (tpv_layersep .le. 0.0) tpv_layersep=laysep
+			if (Node == 0) then
+				write(300,'(A,I0,A,F8.4,A,F8.4,A)') ' TPV_LAYERS= ',tpv_layers,': layer-resolved direct term, sheet thickness ', &
+					tpv_thickness,' A, interlayer distance ',tpv_layersep,' A'
+				call flush(300)
+			end if
+		end if
 		if (Node == 0) then
 			write(300,'(3A,I0,A,I0,A)') ' Form factors: ',trim(bsefffile),' (',ffdat%norb,' orbitals, ', &
 				ffdat%nr,' lattice vectors)'
@@ -424,6 +461,29 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		stop
 	end if
 
+	! BSE_REAL= T: real symmetric Hamiltonian of the time-reversal real basis (bse_realbasis).  It needs real H(R) and S(R)
+	! (time-reversal invariant, no spin exchange term), and it leaves out the options that need the complex eigenvectors
+	use_real = bse_real
+	rb_full = .false.
+	if (use_real) then
+		if (bsehamwrite .or. bsehamread) call rb_refuse('BSE_REAL= T does not support BSE_HAM_SAVE / BSE_HAM_READ yet')
+		if (len_trim(bse_eph_file) > 0) call rb_refuse('BSE_REAL= T does not support BSE_EPH_FILE')
+		if (abs(exc) > 0.0) call rb_refuse('BSE_REAL= T needs a time-reversal invariant Hamiltonian: SPIN_EXC= must be 0')
+		! time reversal on the orbitals: T = K (real H(R)) or T = i sigma_y K (spin-orbit coupling)
+		allocate(rb_pmap(w90basis),rb_psgn(w90basis))
+		call rb_tr_rep(dft,systype,w90basis,nvec,hopmatrices,ihopmatrices,ovp,rb_mode,rb_pmap,rb_psgn,rb_dev1,rb_dev2)
+		if (rb_mode == 0) then
+			if (Node == 0) then
+				write(*,*) 'BSE_REAL= T: the imaginary part of H(R) is up to',rb_dev1,'eV'
+				if (rb_dev2 >= 0.0) write(*,*) 'BSE_REAL= T: H(R) and S(R) differ from the spin-flip form of time reversal by',rb_dev2,'eV'
+			end if
+			if (rb_dev2 >= 0.0) call rb_refuse('BSE_REAL= T needs a time-reversal invariant tight-binding model: a real H(R), or the &
+				&spin-orbit form H(R) = U H(R)* U^+ with the spin flip U of the spinor layout of the file')
+			call rb_refuse('BSE_REAL= T needs a real H(R) (time-reversal invariant tight-binding model)')
+		end if
+		rb_full = use_elpa
+	end if
+
 	!call alat(systype,rlat,a)
 
 	!if (systype .eq. "2D") then
@@ -462,6 +522,30 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		else
 			write(300,*) 'BSE_NSTATES: all',dimbse,'exciton states are computed'
 		end if
+	else
+		! BSE_ALGO= cheev, cheevd, cheevr, cheevx name the serial LAPACK driver of the complex Hermitian problem.  With
+		! BSE_REAL= T the real symmetric driver of the same family is called (the matrix is real), and with MPI ranks
+		! ScaLAPACK is used whatever the keyword.
+		select case (trim(bsealgo))
+		case ("cheev")
+			bse_eigname = merge('SSYEV ','CHEEV ',use_real)
+		case ("cheevd")
+			bse_eigname = merge('SSYEVD','CHEEVD',use_real)
+		case ("cheevr")
+			bse_eigname = merge('SSYEVR','CHEEVR',use_real)
+		case ("cheevx")
+			bse_eigname = merge('SSYEVX','CHEEVX',use_real)
+		case default
+			bse_eigname = '?'
+		end select
+		if (Nodes > 1) then
+			bse_eigname = merge('PSSYEV','PCHEEV',use_real)
+		end if
+		if (use_real) then
+			write(300,*) 'Eigensolver: ',trim(bse_eigname),' (real symmetric, BSE_REAL= T)'
+		else
+			write(300,*) 'Eigensolver: ',trim(bse_eigname),' (complex Hermitian)'
+		end if
 	end if
 
 	!write(300,*)
@@ -492,6 +576,42 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	!shift = 0.0
 	call monhkhorst_pack(ngrid(1),ngrid(2),ngrid(3),mshift,rlat(1,:),rlat(2,:),rlat(3,:),kpt)
+	allocate(rb_kb(ngkpt))
+	rb_kb = 0
+	if (use_real) then
+		call rb_partners(ngkpt,kpt,rlat,1.0e-4,rb_kb,rb_nself,rb_ok)
+		if (.not. rb_ok) call rb_refuse('BSE_REAL= T needs a k mesh that is symmetric under k -> -k (an unshifted mesh or a shift of 1/2)')
+		! partner of the transitions at a self-conjugate k point: itself (T^2 = +1), or its Kramers partner (T^2 = -1): the
+		! band j goes to j+1 (j odd) or j-1 (j even), sigma = +1 (odd), -1 (even), sigma_a = sigma_c sigma_v
+		allocate(rb_tbar(nc*nv),rb_sig(nc*nv))
+		do rbic=1,nc
+			do rbiv=1,nv
+				rbj = (rbic-1)*nv+rbiv
+				rb_tbar(rbj) = rbj
+				rb_sig(rbj) = 1
+			end do
+		end do
+		if (rb_mode == 2 .and. rb_nself > 0) then
+			if (mod(nv,2) /= 0 .or. mod(nc,2) /= 0) call rb_refuse('BSE_REAL= T with spin-orbit coupling needs NBANDSV and NBANDSC &
+				&even (whole Kramers doublets) on a k mesh with self-conjugate k points (an unshifted mesh); a mesh shifted by half &
+				&a step has none')
+			do rbic=1,nc
+				do rbiv=1,nv
+					rbj = (rbic-1)*nv+rbiv
+					rb_tbar(rbj) = (rbic-1+2*mod(rbic,2)-1)*nv+(rbiv-1+2*mod(rbiv,2))
+					rb_sig(rbj) = (2*mod(rbic,2)-1)*(2*mod(rbiv,2)-1)
+				end do
+			end do
+		end if
+		call rb_setup(ngkpt,nc*nv,rb_kb,rb_tbar,rb_sig)
+		if (Node == 0) then
+			write(300,"(A,I0,A,I0,A)") ' BSE_REAL: time-reversal real basis, ',(ngkpt-rb_nself)/2,' pairs of k points (k, -k) and ', &
+				rb_nself,' self-conjugate k points'
+			if (rb_mode == 2) write(300,"(A,ES9.2,A)") ' BSE_REAL: spin-orbit coupling, time reversal T = i sigma_y K (T^2 = -1), deviation of H(R), S(R) from this form ',rb_dev2,' eV'
+			write(300,*) 'BSE_REAL: the Hamiltonian is a real symmetric matrix of dimension',dimbse
+			call flush(300)
+		end if
+	end if
 	allocate(center_phase(w90basis,ngkpt))
 	center_phase=cmplx(1.0,0.0)
 	if (use_center_phase) then
@@ -515,7 +635,19 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	allocate(actsp(dimbse),actsm(dimbse))	
 	
 	
-	if (Nodes == 1) then
+	if (Nodes == 1 .and. use_real) then
+		! real symmetric solvers: the workspace is allocated at the diagonalization
+		select case (bsealgo)
+		case ("cheev","cheevd","cheevr","cheevx")
+			allocate(W(dimbse))
+		case ("elpa","elpa1","elpa2")
+			write(*,*) "BSE_ALGO=",trim(bsealgo)," requires an MPI run with at least two ranks"
+			stop 1
+		case default
+			write(*,*) "please select a subroutine for diagonalization"
+			stop
+		end select
+	else if (Nodes == 1) then
 	 select case (bsealgo)
 		
 		case ("cheev","cheevr","cheevx","cheevd","cheevd64")
@@ -560,7 +692,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	ipa_t = 0.0d0
 	allocate(eigt(nc+nv,ngkpt))
 	eigt = 0.0
-	allocate(eaux(w90basis),vaux(w90basis,w90basis))
+	allocate(eaux(w90basis))
 	if (Node == 0) then
 		write(300,"(A,I0,A,I0,A,I0,A)") ' IPA: ',ngkpt,' k points, shared between ',Nodes,' MPI ranks of ',nthreads,' threads'
 		call flush(300)
@@ -569,6 +701,9 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	!$omp parallel do default(shared) private(i,j,l,h,eaux,vaux) reduction(min:egap)
 	do i=kfirst,klast
+		! vaux (the eigenvectors of one k point, N x N) on the heap and only for the k point in hand: a private copy of an allocatable array
+		! sits on the stack of the thread for the whole run (and needs KMP_STACKSIZE of N^2 x 8 bytes)
+		allocate(vaux(w90basis,w90basis))
 
 #ifdef MKL
         call MKL_SET_NUM_THREADS(1)
@@ -648,11 +783,43 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			end do
 
 	
+
+		deallocate(vaux)
 	end do
 	!$omp end parallel do
 
-	deallocate(eaux,vaux)
+	deallocate(eaux)
 	ipa_t(1) = omp_get_wtime()-ipa_tw
+
+	! BSE_REAL: the vectors of the self-conjugate k points (k = -k + G): real vectors (T^2 = +1, bse_realbasis), or Kramers
+	! pairs T psi_{2j-1} = psi_{2j}, T psi_{2j} = -psi_{2j-1} (T^2 = -1, spin-orbit coupling)
+	rb_devmax = 0.0
+	rb_devo = 0.0
+	if (use_real) then
+		do i=kfirst,klast
+			if (rb_kb(i) /= i) cycle
+			if (rb_mode == 2) then
+				if (mod(nocpk(i),2) /= 0) call rb_refuse('BSE_REAL= T with spin-orbit coupling: an odd number of occupied bands at a &
+					&self-conjugate k point (the Fermi level cuts a Kramers doublet)')
+				call rb_kramers_gauge(dft,w90basis,nvec,rvec,ovp,kpt(i,1),kpt(i,2),kpt(i,3),rb_pmap,rb_psgn,nc+nv,eigt(:,i), &
+					vector(:,:,i),rb_deve_k,rb_devo_k)
+				rb_devmax = max(rb_devmax,rb_deve_k)
+				rb_devo = max(rb_devo,rb_devo_k)
+				cycle
+			end if
+			allocate(rb_vsc(w90basis,nc+nv),rb_w(nc+nv))
+			call rb_selfconj_vectors(dft,w90basis,nvec,rvec,hopmatrices,ihopmatrices,ffactor,ovp,kpt(i,1),kpt(i,2),kpt(i,3), &
+				nc+nv,nocpk(i)-nv+1,rb_w,rb_vsc,erro)
+			if (erro /= 0) call rb_refuse('BSE_REAL: the real eigensolver failed at a self-conjugate k point')
+			do j=1,nc+nv
+				rb_eref = rb_w(j)-(efermi+fermishift)
+				if (nocpk(i)-nv+j > nocpk(i)) rb_eref = rb_eref+scs
+				rb_devmax = max(rb_devmax,abs(rb_eref-eigt(j,i)))
+				vector(:,j,i) = rb_vsc(:,j)
+			end do
+			deallocate(rb_vsc,rb_w)
+		end do
+	end if
 
 	! every rank receives the band indices, energies and eigenvectors of the k points of the other ranks, and the smallest direct gap
 #ifdef MPI
@@ -670,6 +837,28 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		ipa_t(2) = omp_get_wtime()-ipa_tw
 	end if
 #endif
+	if (use_real) then
+#ifdef MPI
+		call MPI_ALLREDUCE(MPI_IN_PLACE,rb_devmax,1,MPI_REAL,MPI_MAX,MPI_COMM_WORLD,MPIError)
+		call MPI_ALLREDUCE(MPI_IN_PLACE,rb_devo,1,MPI_REAL,MPI_MAX,MPI_COMM_WORLD,MPIError)
+#endif
+		call rb_tr_gauge(ngkpt,nc+nv,w90basis,rb_kb,rb_pmap,rb_psgn,vector,eigt,nocpk,rb_tgdev,rb_nmis)
+		if (Node == 0) then
+			write(300,"(A,ES9.2,A,ES9.2,A)") ' BSE_REAL: max |E(k)-E(-k)| of the eigensolver ',rb_tgdev, &
+				' eV, real-solver check at the self-conjugate k points ',rb_devmax,' eV'
+			call flush(300)
+		end if
+		if (rb_mode == 2 .and. rb_devo > 1.0e-3) then
+			if (Node == 0) write(*,*) 'BSE_REAL: overlap of the Kramers-paired vectors at a self-conjugate k point deviates by',rb_devo
+			call rb_refuse('BSE_REAL= T with spin-orbit coupling: the Kramers partners are not orthogonal to the other bands of the &
+				&window at a self-conjugate k point')
+		end if
+		if (rb_tgdev > 1.0e-3 .or. rb_devmax > 1.0e-3 .or. rb_nmis > 0) then
+			if (Node == 0) write(*,*) 'BSE_REAL: bands of k and -k differ by',rb_tgdev,'eV (real solver:',rb_devmax,'eV, Fermi-level band mismatches:',rb_nmis,')'
+			call rb_refuse('BSE_REAL= T: the band structure is not time-reversal symmetric, E(k) /= E(-k) (with spin-orbit coupling: &
+				&a Kramers doublet at a self-conjugate k point is not degenerate)')
+		end if
+	end if
 	do i=1,ngkpt
 		do j=1,nc+nv
 			eigv(i,j) = eigt(j,i)
@@ -734,34 +923,11 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	!allocate (stt(ngkpt*nc*nv,4))
     
 	call quantumnumbers2(w90basis,ngkpt,nc,nv,nocpk,nocpk,stt)
-	!allocate(hrx(dimbse),hry(dimbse),hrz(dimbse))
-
-    if (Node == 0) allocate(vecres(dimbse,17))
 
     if (Node == 0) then
 	write(300,*) 'quantum numbers for exciton basis set finished'
 	call flush(300)
 
-	write(401,*) "#","  ", "energy","  ","xx","  ","yy","  ","zz","  ","xy","  ","xz","  ","yz"
-	write(403,*) "#","  ", "energy","  ","xx","  ","yy","  ","zz","  ","sp","  ","sm"
-	
-	if (tmcoef) then	
-	write(402,*) "number of kpoints:",ngkpt
-	write(402,*) "number of conduction states",nc
-	write(402,*) "number of valence states",nv
-	write(402,*) "#"," ", "kx", " ", "ky"," ", "kz"," ","nocp"," ", "nc"," ", "nv","  ","ec "," ","ev"," ", "energy","  ","xx","  ",&
-		      "yy","  ","zz","  ","xy","  ","xz","  ","yz"
-		      
-	write(404,*) "number of kpoints:",ngkpt
-	write(404,*) "number of conduction states",nc
-	write(404,*) "number of valence states",nv
-	write(404,*) "#"," ", "kx", " ", "ky"," ", "kz"," ","nocp"," ", "nc"," ", "nv","  ","ec "," ","ev","  ", "energy","  ","xx","  ",&
-		      "yy","  ","zz","  ","sp","  ","sm"		   
-		      
-	else
-	
-	 continue
-	end if	
     endif
 
 	! DFT=S: orbital centres for the atomic-gauge optical vertex
@@ -771,6 +937,40 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		tau = basis%pos
 		! the kernel takes the centres in the place of the Wannier centres of DFT=W
 		wannier_centers = transpose(basis%pos)
+	end if
+	! the symmetry of the system, to the log: point group, operations, the part that keeps the k mesh and the Hamiltonian
+	! (WTB_SYMMETRY=off in the environment skips it, WTB_SYM_TOL= sets the tolerance on the positions, Angstrom)
+	if (Node == 0) then
+		symflag = ''
+		call get_environment_variable('WTB_SYMMETRY',symflag)
+		if (trim(symflag) /= 'off') then
+			symtol = 3.0d-3
+			symflag = ''
+			call get_environment_variable('WTB_SYM_TOL',symflag)
+			if (len_trim(symflag) > 0) read(symflag,*,iostat=symerr) symtol
+			symclu = symtol
+			symflag = ''
+			call get_environment_variable('WTB_SYM_CLUSTER',symflag)
+			if (len_trim(symflag) > 0) read(symflag,*,iostat=symerr) symclu
+			allocate(sym_tau(w90basis,3),sym_spec(w90basis),sym_lq(w90basis))
+			sym_have_pos = .true.
+			if (dft .ne. "S" .and. use_center_phase) then
+				sym_tau = transpose(dble(wannier_centers))
+				sym_spec = ''
+				sym_lq = -1
+				sym_have_lab = .false.
+			else
+				sym_tau = dble(basis%pos)
+				sym_spec = basis%spname(basis%species)
+				sym_lq = basis%l
+				sym_have_lab = .true.
+			end if
+			write(300,*)
+			call sym_analyze(300,dble(rlat),w90basis,sym_tau,sym_have_pos,sym_spec,sym_lq,sym_have_lab,nvec,rvec, &
+				hopmatrices,ihopmatrices,ovp,.true.,ngrid,dble(mshift),symtol,symclu,sym_g)
+			write(300,*)
+			deallocate(sym_tau,sym_spec,sym_lq)
+		end if
 	end if
 	! DFT=S with BSE_CENTER_FILE: the dipoles between basis orbitals, from
 	! the position matrix of siesta2wtb.py --rmatrix, for optdip_s
@@ -919,28 +1119,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	! the sorted IPA files are written by rank 0 alone: it makes the table of the transitions
 	if (Node == 0) then
-	 !$omp parallel do
-	 do i=1,dimbse
-		vecres(i,1) = real(kpt(stt(i,4),1))
-		vecres(i,2) = real(kpt(stt(i,4),2))
-		vecres(i,3) = real(kpt(stt(i,4),3))
-		vecres(i,4) = real(nocpk(stt(i,4)))
-		vecres(i,5) = real(nocpk(stt(i,4))-nv+stt(i,3))
-		vecres(i,6) = real(nocpk(stt(i,4))-nv+stt(i,2))		
-		vecres(i,7) = real(eigv(stt(i,4),stt(i,3))-eigv(stt(i,4),stt(i,2)))		
-		vecres(i,8) = real(hrx(i)*conjg(hrx(i)))		
-		vecres(i,9) = real(hry(i)*conjg(hry(i)))		
-		vecres(i,10) = real(hrz(i)*conjg(hrz(i)))
-		vecres(i,11) = real(hrx(i)*conjg(hry(i)))
-		vecres(i,12) = real(hrx(i)*conjg(hrz(i)))
-		vecres(i,13) = real(hry(i)*conjg(hrz(i)))		 
-		vecres(i,14) = real(hrsp(i)*conjg(hrsp(i)))
-		vecres(i,15) = real(hrsm(i)*conjg(hrsm(i)))				     
-		vecres(i,16) = real(eigv(stt(i,4),stt(i,3)))
-		vecres(i,17) =	real(eigv(stt(i,4),stt(i,2)))
-	 end do
-	 !$omp end parallel do
-	 call Sortrows(7,17,vecres, dimbse)
+		call write_ipa_tables(ngkpt,nc,nv,kpt,nocpk,stt,eigv,hrx,hry,hrz,hrsp,hrsm,tmcoef)
 	end if
 
 #ifdef MPI
@@ -954,25 +1133,6 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 
 	    if (Node == 0) then
-	do i=1,dimbse
-	
-		write(401,"(7F15.6)") vecres(i,7),vecres(i,8),vecres(i,9),vecres(i,10),vecres(i,11),vecres(i,12),vecres(i,13)
-		write(403,"(6F15.6)") vecres(i,7),vecres(i,8),vecres(i,9),vecres(i,10),vecres(i,14),vecres(i,15)
-		
-		if (tmcoef) then
-	        write(402,"(3F10.6,3I10.0,9F10.6)")  vecres(i,1),vecres(i,2),vecres(i,3),int(vecres(i,4)),int(vecres(i,5)),&
-						  int(vecres(i,6)),vecres(i,16),vecres(i,17),vecres(i,7),&
-						  vecres(i,8),vecres(i,9),vecres(i,10),&
-						  vecres(i,11),vecres(i,12),vecres(i,13)
-	        
-	        write(404,"(3F10.6,3I10.0,8F10.6)") vecres(i,1),vecres(i,2),vecres(i,3),int(vecres(i,4)),int(vecres(i,5)),&
-						  int(vecres(i,6)),vecres(i,16),vecres(i,17),vecres(i,7),vecres(i,8),&
-						  vecres(i,9),vecres(i,10),&
-						  vecres(i,14),vecres(i,15)						  
-						  
-		end if
-	
-	end do	
 
 		write(300,*) 'IPA transitions: finished'
 		write(300,"(A,F12.3,A,F12.3,A)") ' IPA vertices wall time (slowest rank): ',ipa_tmax(3),' s, sharing: ',ipa_tmax(4),' s'
@@ -981,7 +1141,6 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	call flush(300)
     endif
 
-	if (allocated(vecres)) deallocate(vecres)
 	! These compact views make the remaining BSE-kernel arguments contiguous
 	! without duplicating the eigenvector storage.
 	allocate(stt_bse(4,dimbse),kpt_bse(3,ngkpt))
@@ -1030,8 +1189,48 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		locr = numroc(dimbse, mb, myrow, 0, nprow)
 		locc = numroc(dimbse, nb, mycol, 0, npcol)
 		lld = max(1,locr)
+#ifdef ELPA
+		! ELPA stops with status -13 when a rank holds no row or no column of the matrix, which happens when the matrix has
+		! fewer blocks than the grid has process rows or columns (N <= mb*(npcol-1)), for BSE_REAL= F as well
+		if (use_elpa) then
+			elpa_hold = min(locr,locc)
+			call MPI_ALLREDUCE(MPI_IN_PLACE, elpa_hold, 1, MPI_INTEGER, MPI_MIN, MPI_COMM_WORLD, MPIError)
+			if (elpa_hold == 0) then
+				if (Node == 0) then
+					write(*,*) 'BSE_ALGO= ',trim(bsealgo),': the BSE matrix is too small for ELPA on ',Nodes,' MPI ranks: ',dimbse,' x ',dimbse, &
+						' elements on a ',nprow,' x ',npcol,' process grid with blocks of ',mb,' leave at least one rank without any part of it.'
+					write(*,*) 'ELPA needs every rank to hold rows and columns of the matrix: use fewer MPI ranks, or BSE_ALGO= cheev (ScaLAPACK).'
+					call flush(6)
+				end if
+				call MPI_ABORT(MPI_COMM_WORLD, 1, MPIError)
+			end if
+		end if
+#endif
 	end if
 #endif
+
+	! BSE_REAL: time-reversal symmetry of the kernel and of the orbital centres, tested on a spread of states before the
+	! build (the fast kernel is not active yet): H(atilde,btilde) = conjg(H(a,b)), atilde = sigma_a abar
+	if (use_real) then
+		if (rb_mode == 2 .and. dft .eq. "S") then
+			rb_kdev = 0.0
+			do rbj=1,w90basis
+				rb_kdev = max(rb_kdev,maxval(abs(tau(rbj,:)-tau(rb_pmap(rbj),:))))
+			end do
+			if (rb_kdev > 1.0e-3) call rb_refuse('BSE_REAL= T with spin-orbit coupling: the two spin orbitals of an orbital have different &
+				&centres in the basis_set-* file')
+		end if
+		call rb_kernel_check(rb_kdev)
+		if (Node == 0) then
+			write(300,"(A,ES9.2)") ' BSE_REAL: time-reversal check of the kernel, max |H(a~,b~) - H(a,b)*| / (1 + |H|) ',rb_kdev
+			call flush(300)
+		end if
+		if (rb_kdev > 1.0e-4) then
+			if (Node == 0) write(*,*) 'BSE_REAL: the kernel is not time-reversal symmetric, deviation',rb_kdev
+			call rb_refuse('BSE_REAL= T: the kernel H(a~,b~) differs from H(a,b)*: the Coulomb potential or the form factors are not &
+				&time-reversal symmetric (not even in q), use BSE_REAL= F')
+		end if
+	end if
 
 	! a Hamiltonian read from the file needs no kernel, except for the check
 	if (fastk .and. (kcheck .or. .not. bsehamread)) then
@@ -1063,6 +1262,38 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			end if
 		end if
 #endif
+		if (use_real) then
+			! BSE_REAL: the rows of the real basis are the representative states a (k <= kbar) and the columns the states
+			! b and bbar, so the (k1, k2) pairs are not the upper triangle of the k indices
+			fk_upper = .false.
+			if (.not. kcheck) then
+				fk_needr = .false.
+				fk_needc = .false.
+				if (Nodes == 1) then
+					do rbk=1,ngkpt
+						fk_needr(rbk) = (rb_kb(rbk) >= rbk)
+					end do
+					fk_needc = .true.
+				else
+#ifdef MPI
+					do li=1,locr
+						ig = indxl2g(li, mb, myrow, 0, nprow)
+						rbk = stt_bse(4,rb_row(ig))
+						fk_needr(rbk) = .true.
+						fk_needc(rbk) = .true.
+						fk_needc(rb_kb(rbk)) = .true.
+					end do
+					do lj=1,locc
+						jg = indxl2g(lj, nb, mycol, 0, npcol)
+						rbk = stt_bse(4,rb_row(jg))
+						fk_needr(rbk) = .true.
+						fk_needc(rbk) = .true.
+						fk_needc(rb_kb(rbk)) = .true.
+					end do
+#endif
+				end if
+			end if
+		end if
 		call fk_setup(w90basis,nvec,nc+nv,ngkpt,rvec,ovp,kpt_bse,rlat,vector,tau,max(1,bse_qfold),fk_needr,fk_needc, &
 			fk_upper,fk_nimgtot,fk_t1,fk_t2)
 		fk_active = .true.
@@ -1135,7 +1366,11 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 
 	if (Node == 0) then
-		call bse_hamiltonian_memory_report(300,'BSE Hamiltonian, global dense equivalent',dimbse,dimbse)
+		if (use_real) then
+			call bse_hamiltonian_memory_report_real(300,'BSE Hamiltonian, global dense equivalent (real symmetric)',dimbse,dimbse)
+		else
+			call bse_hamiltonian_memory_report(300,'BSE Hamiltonian, global dense equivalent',dimbse,dimbse)
+		end if
 	end if
 
 	! BSE_FF: every q of the mesh in the file, the overlaps of the BSE bands
@@ -1163,7 +1398,20 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		end if
 	end if
 
-    if (Nodes == 1) then
+    if (Nodes == 1 .and. use_real) then
+		! BSE_REAL: real symmetric matrix of the real basis, by units (an s,t couple or a single function), upper triangle
+		allocate(hbse_r(dimbse,dimbse))
+		hbse_r = 0.0
+		!$omp parallel do private(rbu,blk) schedule(dynamic)
+		do rbv=1,rb_nunit
+			do rbu=1,rbv
+				call rb_block(rb_ustart(rbu),rb_ustart(rbv),blk)
+				hbse_r(rb_ustart(rbu):rb_ustart(rbu)+rb_ulen(rbu)-1,rb_ustart(rbv):rb_ustart(rbv)+rb_ulen(rbv)-1) = &
+					blk(1:rb_ulen(rbu),1:rb_ulen(rbv))
+			end do
+		end do
+		!$omp end parallel do
+    else if (Nodes == 1) then
 		bseham_metadata = (/ dimbse,1,1 /)
 		if (use_center_phase) bseham_metadata(3) = 3
 		if (use_center_grad) bseham_metadata(3) = 7   ! 5: the kernel before the pair-midpoint term
@@ -1205,6 +1453,37 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		end if
     else
 #ifdef MPI
+		if (use_real) then
+		! BSE_REAL: the same blocks, on the BLACS grid; an s,t couple never splits across blocks (even block size)
+		if (Node == 0) then
+			call bse_hamiltonian_memory_report_real(300,'BSE Hamiltonian on MPI rank 0 (real symmetric)',lld,max(1,locc))
+		end if
+		allocate(hbse_dist_r(lld,max(1,locc)))
+		call DESCINIT(desca, dimbse, dimbse, mb, nb, 0, 0, blacs_ctxt, lld, INFO)
+		call DESCINIT(descz, dimbse, dimbse, mb, nb, 0, 0, blacs_ctxt, lld, INFO)
+		hbse_dist_r = 0.0
+		!$omp parallel do private(li,ig,lj,jg,rbnr,rbnc,blk,blkt) schedule(dynamic)
+		do lj=1,locc
+			jg = indxl2g(lj, nb, mycol, 0, npcol)
+			if (rb_kind(jg) == 2) cycle
+			rbnc = 1
+			if (rb_kind(jg) == 1) rbnc = 2
+			do li=1,locr
+				ig = indxl2g(li, mb, myrow, 0, nprow)
+				if (rb_kind(ig) == 2) cycle
+				rbnr = 1
+				if (rb_kind(ig) == 1) rbnr = 2
+				if (ig <= jg) then
+					call rb_block(ig,jg,blk)
+					hbse_dist_r(li:li+rbnr-1,lj:lj+rbnc-1) = blk(1:rbnr,1:rbnc)
+				else if (rb_full) then
+					call rb_block(jg,ig,blkt)
+					hbse_dist_r(li:li+rbnr-1,lj:lj+rbnc-1) = transpose(blkt(1:rbnc,1:rbnr))
+				end if
+			end do
+		end do
+		!$omp end parallel do
+		else
 		! the BLACS grid and the local sizes (mb, nb, locr, locc, lld) are set before the vertex table
 		if (Node == 0) then
 			call bse_hamiltonian_memory_report(300,'BSE Hamiltonian on MPI rank 0',lld,max(1,locc))
@@ -1265,6 +1544,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 				end if
 			end if
 		end if
+		end if
 #else
 		stop "MPI/ScaLAPACK path requested without MPI support"
 #endif
@@ -1306,7 +1586,204 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	task_start = omp_get_wtime()
 #endif
 
-    if (Nodes == 1 ) then
+    if (use_real) then
+		if (Nodes == 1) then
+			select case (bsealgo)
+			case ("cheev")
+				LWORK = -1
+				allocate(WORKr(1))
+				CALL SSYEV('Vectors','U',dimbse,hbse_r,dimbse,W,WORKr,LWORK,INFO)
+				LWORK = rb_lwork(WORKr(1),max(1_8,3_8*dimbse-1_8))
+				if (LWORK < 0) then
+					write(*,*) 'SSYEV needs a workspace that does not fit an INTEGER(4): use BSE_ALGO= elpa1 or run with MPI ranks'
+					stop
+				end if
+				deallocate(WORKr)
+				allocate(WORKr(LWORK))
+				CALL SSYEV('Vectors','U',dimbse,hbse_r,dimbse,W,WORKr,LWORK,INFO)
+				if (INFO .ne. 0) then
+					write(*,*) 'The algorithm failed to compute eigenvalues (SSYEV, INFO =',INFO,')'
+					stop
+				end if
+				deallocate(WORKr)
+			case ("cheevd")
+				LWORK = -1
+				LIWORK = -1
+				allocate(WORKr(1),IWORK(1))
+				CALL SSYEVD('Vectors','U',dimbse,hbse_r,dimbse,W,WORKr,LWORK,IWORK,LIWORK,INFO)
+				! documented minimum for 'Vectors': 1+6N+2N**2 and 3+5N; the query returns the first in a REAL (see rb_lwork)
+				LWORK = rb_lwork(WORKr(1),1_8+6_8*dimbse+2_8*dimbse*dimbse)
+				LIWORK = max(1,IWORK(1),3+5*dimbse)
+				if (LWORK < 0) then
+					write(*,*) 'SSYEVD needs a workspace that does not fit an INTEGER(4) (N > 32766): use BSE_ALGO= elpa1 or run with MPI ranks'
+					stop
+				end if
+				deallocate(WORKr,IWORK)
+				allocate(WORKr(LWORK),IWORK(LIWORK))
+				CALL SSYEVD('Vectors','U',dimbse,hbse_r,dimbse,W,WORKr,LWORK,IWORK,LIWORK,INFO)
+				if (INFO .ne. 0) then
+					write(*,*) 'The algorithm failed to compute eigenvalues (SSYEVD, INFO =',INFO,')'
+					stop
+				end if
+				if (W(dimbse) .eq. 0) then
+					write(*,*) 'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
+					stop
+				end if
+				deallocate(WORKr,IWORK)
+			case ("cheevr")
+				LWORK = -1
+				LIWORK = -1
+				allocate(WORKr(1),IWORK(1),ISUPPZ(2*dimbse),Zr(dimbse,dimbse))
+				CALL SSYEVR('Vectors','A','U',dimbse,hbse_r,dimbse,VL,VU,IL,IU,ABSTOL,M,W,Zr,dimbse,ISUPPZ,WORKr,LWORK,IWORK,LIWORK,INFO)
+				LWORK = rb_lwork(WORKr(1),26_8*dimbse)
+				LIWORK = max(1,IWORK(1),10*dimbse)
+				if (LWORK < 0) then
+					write(*,*) 'SSYEVR needs a workspace that does not fit an INTEGER(4): use BSE_ALGO= elpa1 or run with MPI ranks'
+					stop
+				end if
+				deallocate(WORKr,IWORK)
+				allocate(WORKr(LWORK),IWORK(LIWORK))
+				CALL SSYEVR('Vectors','A','U',dimbse,hbse_r,dimbse,VL,VU,IL,IU,ABSTOL,M,W,Zr,dimbse,ISUPPZ,WORKr,LWORK,IWORK,LIWORK,INFO)
+				if (INFO .ne. 0) then
+					write(*,*) 'The algorithm failed to compute eigenvalues (SSYEVR, INFO =',INFO,')'
+					stop
+				end if
+				if (W(dimbse) .eq. 0) then
+					write(*,*) 'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
+					stop
+				end if
+				hbse_r = Zr
+				deallocate(WORKr,IWORK,ISUPPZ,Zr)
+			case ("cheevx")
+				LWORK = -1
+				allocate(WORKr(1),IWORK(5*dimbse),ifailx(dimbse),Zr(dimbse,dimbse))
+				CALL SSYEVX('Vectors','A','U',dimbse,hbse_r,dimbse,VL,VU,IL,IU,ABSTOL,M,W,Zr,dimbse,WORKr,LWORK,IWORK,ifailx,INFO)
+				LWORK = rb_lwork(WORKr(1),8_8*dimbse)
+				if (LWORK < 0) then
+					write(*,*) 'SSYEVX needs a workspace that does not fit an INTEGER(4): use BSE_ALGO= elpa1 or run with MPI ranks'
+					stop
+				end if
+				deallocate(WORKr)
+				allocate(WORKr(LWORK))
+				CALL SSYEVX('Vectors','A','U',dimbse,hbse_r,dimbse,VL,VU,IL,IU,ABSTOL,M,W,Zr,dimbse,WORKr,LWORK,IWORK,ifailx,INFO)
+				if (INFO .ne. 0) then
+					write(*,*) 'The algorithm failed to compute eigenvalues (SSYEVX, INFO =',INFO,')'
+					stop
+				end if
+				if (W(dimbse) .eq. 0) then
+					write(*,*) 'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
+					stop
+				end if
+				hbse_r = Zr
+				deallocate(WORKr,IWORK,ifailx,Zr)
+			end select
+		else
+#ifdef MPI
+#ifdef ELPA
+			if (use_elpa) then
+allocate(elpa_eigenvectors_r(lld,max(1,locc)),stat=erro)
+			if (erro /= 0) then
+				write(*,*) 'Could not allocate ELPA eigenvector storage'
+				call MPI_ABORT(MPI_COMM_WORLD, 1, MPIError)
+			end if
+			! with BSE_NSTATES= below the dimension ELPA fills only the first nstates columns and eigenvalues
+			elpa_eigenvectors_r = 0.0
+			W = 0.0
+			! spectrum bounds and trace of the Hamiltonian, to check what ELPA returns
+			call bse_elpa_bounds_real(dimbse,hbse_dist_r,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,elpa_emin,elpa_emax,elpa_trace,MPIError)
+
+			elpa_status = elpa_init(ELPA_API_VERSION)
+			call elpa_check(elpa_status, 'elpa_init', MPI_COMM_WORLD)
+			elpa_instance => elpa_allocate(elpa_status)
+			call elpa_check(elpa_status, 'elpa_allocate', MPI_COMM_WORLD)
+
+			call elpa_instance%set('na', dimbse, elpa_status)
+			call elpa_check(elpa_status, 'set na', MPI_COMM_WORLD)
+			call elpa_instance%set('nev', nstates, elpa_status)
+			call elpa_check(elpa_status, 'set nev', MPI_COMM_WORLD)
+			call elpa_instance%set('local_nrows', locr, elpa_status)
+			call elpa_check(elpa_status, 'set local_nrows', MPI_COMM_WORLD)
+			call elpa_instance%set('local_ncols', locc, elpa_status)
+			call elpa_check(elpa_status, 'set local_ncols', MPI_COMM_WORLD)
+			call elpa_instance%set('nblk', mb, elpa_status)
+			call elpa_check(elpa_status, 'set nblk', MPI_COMM_WORLD)
+			call elpa_instance%set('mpi_comm_parent', MPI_COMM_WORLD, elpa_status)
+			call elpa_check(elpa_status, 'set mpi_comm_parent', MPI_COMM_WORLD)
+			call elpa_instance%set('process_row', myrow, elpa_status)
+			call elpa_check(elpa_status, 'set process_row', MPI_COMM_WORLD)
+			call elpa_instance%set('process_col', mycol, elpa_status)
+			call elpa_check(elpa_status, 'set process_col', MPI_COMM_WORLD)
+			call elpa_instance%set('omp_threads', nthreads, elpa_status)
+			call elpa_check(elpa_status, 'set omp_threads', MPI_COMM_WORLD)
+			elpa_status = elpa_instance%setup()
+			call elpa_check(elpa_status, 'elpa setup', MPI_COMM_WORLD)
+			if (elpa_stage == 2) then
+				call elpa_instance%set('solver', ELPA_SOLVER_2STAGE, elpa_status)
+				call elpa_check(elpa_status, 'set ELPA 2-stage solver', MPI_COMM_WORLD)
+			else
+				call elpa_instance%set('solver', ELPA_SOLVER_1STAGE, elpa_status)
+				call elpa_check(elpa_status, 'set ELPA 1-stage solver', MPI_COMM_WORLD)
+			end if
+			call elpa_instance%eigenvectors(hbse_dist_r, W, elpa_eigenvectors_r, elpa_status)
+			call elpa_check(elpa_status, 'ELPA eigenvectors', MPI_COMM_WORLD)
+			call elpa_deallocate(elpa_instance, elpa_status)
+			call elpa_check(elpa_status, 'elpa_deallocate', MPI_COMM_WORLD)
+			call elpa_uninit(elpa_status)
+			call elpa_check(elpa_status, 'elpa_uninit', MPI_COMM_WORLD)
+			call bse_elpa_verify(dimbse,nstates,W,elpa_emin,elpa_emax,elpa_trace,Node,elpa_good)
+			! every rank decides alike, and none aborts before rank 0 has written (and flushed) the reason: an abort of
+			! another rank kills it with the message still in its buffer
+			call MPI_ALLREDUCE(MPI_IN_PLACE, elpa_good, 1, MPI_LOGICAL, MPI_LAND, MPI_COMM_WORLD, MPIError)
+			if (.not. elpa_good) call MPI_ABORT(MPI_COMM_WORLD, 1, MPIError)
+
+			! only the nstates lowest eigenpairs are defined: clear the other columns so that the
+			! optical amplitudes below get nothing from them
+			if (nstates < dimbse) then
+				W(nstates+1:dimbse) = 0.0
+				do lj=1,locc
+					jg = indxl2g(lj, nb, mycol, 0, npcol)
+					if (jg > nstates) elpa_eigenvectors_r(:,lj) = 0.0
+				end do
+			end if
+
+			deallocate(hbse_dist_r)
+			call move_alloc(elpa_eigenvectors_r, hbse_dist_r)
+			else
+#else
+			if (use_elpa) then
+				write(*,*) 'BSE_ALGO=',trim(bsealgo),' was requested, but this executable was built without ELPA support'
+				call MPI_ABORT(MPI_COMM_WORLD, 1, MPIError)
+			end if
+#endif
+			! PSSYEV overwrites Z before the back transformation is complete: A and Z are distinct distributed arrays
+			allocate(hbse_eigenvectors_r(lld,max(1,locc)),stat=erro)
+			if (erro /= 0) then
+				write(*,*) 'Could not allocate distributed BSE eigenvector storage'
+				call MPI_ABORT(MPI_COMM_WORLD, 1, MPIError)
+			end if
+			LWORK = -1
+			allocate(WORKr(1))
+			call PSSYEV('V','U',dimbse,hbse_dist_r,1,1,desca,W,hbse_eigenvectors_r,1,1,descz,WORKr,LWORK,INFO)
+			LWORK = rb_lwork(WORKr(1),1_8)
+			if (LWORK < 0) then
+				write(*,*) 'ScaLAPACK PSSYEV needs a workspace that does not fit an INTEGER(4)'
+				call MPI_ABORT(MPI_COMM_WORLD, 1, MPIError)
+			end if
+			deallocate(WORKr)
+			allocate(WORKr(LWORK))
+			call PSSYEV('V','U',dimbse,hbse_dist_r,1,1,desca,W,hbse_eigenvectors_r,1,1,descz,WORKr,LWORK,INFO)
+			if (INFO .ne. 0) then
+				write(*,*) 'ScaLAPACK PSSYEV failed with INFO = ', INFO
+				call MPI_ABORT(MPI_COMM_WORLD, INFO, MPIError)
+			end if
+			deallocate(WORKr,hbse_dist_r)
+			call move_alloc(hbse_eigenvectors_r,hbse_dist_r)
+#ifdef ELPA
+			end if
+#endif
+#endif
+		end if
+    else if (Nodes == 1 ) then
 		select case (bsealgo)
 		
 		case ("cheev","cheevr","cheevx","cheevd","cheevd64")
@@ -1379,6 +1856,9 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			call elpa_uninit(elpa_status)
 			call elpa_check(elpa_status, 'elpa_uninit', MPI_COMM_WORLD)
 			call bse_elpa_verify(dimbse,nstates,W,elpa_emin,elpa_emax,elpa_trace,Node,elpa_good)
+			! every rank decides alike, and none aborts before rank 0 has written (and flushed) the reason: an abort of
+			! another rank kills it with the message still in its buffer
+			call MPI_ALLREDUCE(MPI_IN_PLACE, elpa_good, 1, MPI_LOGICAL, MPI_LAND, MPI_COMM_WORLD, MPIError)
 			if (.not. elpa_good) call MPI_ABORT(MPI_COMM_WORLD, 1, MPIError)
 
 			! only the nstates lowest eigenpairs are defined: clear the other columns so that the
@@ -1460,7 +1940,9 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	!end if 
 	
-		if (Nodes == 1) then
+		if (use_real) then
+		continue
+		else if (Nodes == 1) then
 		select case (bsealgo)
 	
 		case ("cheev","cheevr","cheevx","cheevd","cheevd64")
@@ -1478,11 +1960,89 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			if (allocated(RWORK)) deallocate(RWORK)
 		end if
 
-		if (Nodes == 1) then
+		if (use_real) then
+			! optical amplitudes in the real basis: sum_r a_r h'_r with h' = U^+ h (bse_realbasis)
+			allocate(hv_re(dimbse,5),hv_im(dimbse,5))
+			call rb_vector(hrx,hv_re(:,1),hv_im(:,1))
+			call rb_vector(hry,hv_re(:,2),hv_im(:,2))
+			call rb_vector(hrz,hv_re(:,3),hv_im(:,3))
+			call rb_vector(hrsp,hv_re(:,4),hv_im(:,4))
+			call rb_vector(hrsm,hv_re(:,5),hv_im(:,5))
+			if (Nodes == 1) then
+				if (Node == 0) then
+					if (bsewf) then
+						allocate(rb_cvec(dimbse))
+						do i=excwf0,excwff
+							call rb_expand(hbse_r(:,i),rb_cvec)
+							call write_exciton(kpt,nocpk,stt,W(i),i,rb_cvec,vector,wannier_centers)
+						end do
+						deallocate(rb_cvec)
+					end if
+
+					call dielbsev_real(nthreads,dimbse,hbse_r,hv_re(:,1),hv_im(:,1),actxx)
+					call dielbsev_real(nthreads,dimbse,hbse_r,hv_re(:,2),hv_im(:,2),actyy)
+					call dielbsev_real(nthreads,dimbse,hbse_r,hv_re(:,3),hv_im(:,3),actzz)
+
+					if (dtfull) then
+						call dielbsep_real(nthreads,dimbse,hbse_r,hv_re(:,1),hv_im(:,1),hv_re(:,2),hv_im(:,2),actxy)
+						call dielbsep_real(nthreads,dimbse,hbse_r,hv_re(:,1),hv_im(:,1),hv_re(:,3),hv_im(:,3),actxz)
+						call dielbsep_real(nthreads,dimbse,hbse_r,hv_re(:,2),hv_im(:,2),hv_re(:,3),hv_im(:,3),actyz)
+					else
+						actxy = 0.0
+						actxz = 0.0
+						actyz = 0.0
+					end if
+
+					if (cpol) then
+						call dielbsev_real(nthreads,dimbse,hbse_r,hv_re(:,4),hv_im(:,4),actsp)
+						call dielbsev_real(nthreads,dimbse,hbse_r,hv_re(:,5),hv_im(:,5),actsm)
+					else
+						actsp = 0.0
+						actsm = 0.0
+					end if
+				end if
+			else
+#ifdef MPI
+				if (bsewf) then
+					allocate(rb_rvec(dimbse),rb_cvec(dimbse))
+					do i=excwf0,excwff
+						call bse_eigenvector_column_dist_real(dimbse,hbse_dist_r,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,i,rb_rvec,MPIError)
+						if (Node == 0) then
+							call rb_expand(rb_rvec,rb_cvec)
+							call write_exciton(kpt,nocpk,stt,W(i),i,rb_cvec,vector,wannier_centers)
+						end if
+					end do
+					deallocate(rb_rvec,rb_cvec)
+				end if
+
+				call dielbsev_dist_real(dimbse,hbse_dist_r,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,hv_re(:,1),hv_im(:,1),actxx,MPIError)
+				call dielbsev_dist_real(dimbse,hbse_dist_r,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,hv_re(:,2),hv_im(:,2),actyy,MPIError)
+				call dielbsev_dist_real(dimbse,hbse_dist_r,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,hv_re(:,3),hv_im(:,3),actzz,MPIError)
+
+				if (dtfull) then
+					call dielbsep_dist_real(dimbse,hbse_dist_r,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,hv_re(:,1),hv_im(:,1),hv_re(:,2),hv_im(:,2),actxy,MPIError)
+					call dielbsep_dist_real(dimbse,hbse_dist_r,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,hv_re(:,1),hv_im(:,1),hv_re(:,3),hv_im(:,3),actxz,MPIError)
+					call dielbsep_dist_real(dimbse,hbse_dist_r,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,hv_re(:,2),hv_im(:,2),hv_re(:,3),hv_im(:,3),actyz,MPIError)
+				else
+					actxy = 0.0
+					actxz = 0.0
+					actyz = 0.0
+				end if
+
+				if (cpol) then
+					call dielbsev_dist_real(dimbse,hbse_dist_r,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,hv_re(:,4),hv_im(:,4),actsp,MPIError)
+					call dielbsev_dist_real(dimbse,hbse_dist_r,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,hv_re(:,5),hv_im(:,5),actsm,MPIError)
+				else
+					actsp = 0.0
+					actsm = 0.0
+				end if
+#endif
+			end if
+		else if (Nodes == 1) then
 			if (Node == 0) then
 				if (bsewf) then
 					do i=excwf0,excwff
-						call excwf(outputfolder,ngkpt,kpt,nc,nv,nocpk,stt,W(i),i,hbse(:,i))
+						call write_exciton(kpt,nocpk,stt,W(i),i,hbse(:,i),vector,wannier_centers)
 					end do
 				end if
 
@@ -1514,7 +2074,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 				allocate(eigvec_dist(dimbse))
 				do i=excwf0,excwff
 					call bse_eigenvector_column_dist(dimbse,hbse_dist,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,i,eigvec_dist,MPIError)
-					if (Node == 0) call excwf(outputfolder,ngkpt,kpt,nc,nv,nocpk,stt,W(i),i,eigvec_dist)
+					if (Node == 0) call write_exciton(kpt,nocpk,stt,W(i),i,eigvec_dist,vector,wannier_centers)
 				end do
 				deallocate(eigvec_dist)
 			end if
@@ -1576,12 +2136,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			call flush(300)
 
 			do i=1,nstates
-				write(301,"(7F15.6)") W(i),actxx(i),actyy(i),actzz(i),actxy(i),actxz(i),actyz(i)
-				call flush(301)
-				if (cpol) then
-					write(302,"(6F15.6)") W(i),actxx(i),actyy(i),actzz(i),actsp(i),actsm(i)
-					call flush(302)
-				end if
+				call write_bse_row(W(i),[actxx(i),actyy(i),actzz(i),actxy(i),actxz(i),actyz(i),actsp(i),actsm(i)],cpol)
 			end do
 		end if
 
@@ -1683,7 +2238,20 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		deallocate(hrx,hry,hrz,hrsp,hrsm)
 	deallocate(actxx,actxy,actxz,actyy,actyz,actzz)
 	deallocate(actsp,actsm)
-		if (Nodes == 1) then
+		if (use_real) then
+			deallocate(hv_re,hv_im)
+			call rb_free()
+			if (allocated(rb_pmap)) deallocate(rb_pmap,rb_psgn)
+			if (allocated(rb_tbar)) deallocate(rb_tbar,rb_sig)
+			if (Nodes == 1) then
+				deallocate(hbse_r)
+			else
+#ifdef MPI
+				call BLACS_GRIDEXIT(blacs_ctxt)
+				deallocate(hbse_dist_r)
+#endif
+			end if
+		else if (Nodes == 1) then
 			deallocate(hbse)
 		else
 #ifdef MPI
@@ -1691,7 +2259,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			deallocate(hbse_dist)
 #endif
 		end if
-		deallocate(W,stt,stt_bse,nocpk)
+		deallocate(W,stt,stt_bse,nocpk,rb_kb)
 	deallocate(tau)
 	if (use_dmat) deallocate(dmat)
 	deallocate(ovp)
@@ -1736,6 +2304,113 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 
 	
+
+
+contains
+
+	subroutine rb_refuse(msg)
+		! BSE_REAL= T cannot be used with this input: every rank stops
+		character(len=*),intent(in) :: msg
+		if (Node == 0) write(*,*) trim(msg)
+		! MPI_ABORT loses what is still in the buffer
+		flush(6)
+#ifdef MPI
+		call MPI_ABORT(MPI_COMM_WORLD,1,MPIError)
+#endif
+		stop 1
+	end subroutine rb_refuse
+
+	function rb_melem(i,j) result(h)
+		! kernel element H(i,j) of the states i and j of the complex basis of the mesh
+		integer,intent(in) :: i,j
+		complex :: h
+		integer :: isk,jsk
+		isk = min(stt_bse(4,i),nsk)
+		jsk = min(stt_bse(4,j),nsk)
+		h = rb_melem_sk(i,j,sk(:,:,isk),sk(:,:,jsk))
+	end function rb_melem
+
+	function rb_melem_sk(i,j,sk1,sk2) result(h)
+		! the same, with the overlap matrices S(k) of the two states given (the table sk holds one scratch matrix in the
+		! fast kernel mode)
+		integer,intent(in) :: i,j
+		complex,dimension(w90basis,w90basis),intent(in) :: sk1,sk2
+		complex :: h
+		h = matrizelbse(coultype,ktol,w90basis,ediel,lc,ez,w1,r0,ngrid,rlat,stt_bse(:,i),&
+		    eigv(stt_bse(4,i),stt_bse(3,i)),eigv(stt_bse(4,i),stt_bse(2,i)),vector(:,stt_bse(3,i),stt_bse(4,i)),&
+		    vector(:,stt_bse(2,i),stt_bse(4,i)),kpt_bse(:,stt_bse(4,i)),stt_bse(:,j),eigv(stt_bse(4,j),stt_bse(3,j)),&
+		    eigv(stt_bse(4,j),stt_bse(2,j)),vector(:,stt_bse(3,j),stt_bse(4,j)),vector(:,stt_bse(2,j),stt_bse(4,j)),&
+		    kpt_bse(:,stt_bse(4,j)),dft,nvec,rvec,sk1,sk2,use_center_phase, &
+		    center_phase(:,stt_bse(4,i)),center_phase(:,stt_bse(4,j)), &
+		    use_center_grad,rmn,wannier_centers,ffdat)
+	end function rb_melem_sk
+
+	subroutine rb_block(ru,rc,b)
+		! the real matrix elements between the real basis functions of the unit that starts at ru (rows) and the one
+		! that starts at rc (columns): at most 2 x 2, from H(a,b) and, for two pairs, H(a,bbar) (bse_realbasis)
+		integer,intent(in) :: ru,rc
+		real,intent(out) :: b(2,2)
+		complex :: h1,h2
+		integer :: ku,kc,ii,jj,kki,kkj,nrow,ncol
+		ku = rb_kind(ru)
+		kc = rb_kind(rc)
+		nrow = 1
+		if (ku == 1) nrow = 2
+		ncol = 1
+		if (kc == 1) ncol = 2
+		h1 = rb_melem(rb_row(ru),rb_row(rc))
+		h2 = cmplx(0.0,0.0)
+		if (ku /= 0 .and. kc /= 0) h2 = real(rb_sgn(rc))*rb_melem(rb_row(ru),rb_rowbar(rc))
+		b = 0.0
+		do jj=1,ncol
+			kkj = 0
+			if (kc == 1) kkj = jj
+			do ii=1,nrow
+				kki = 0
+				if (ku == 1) kki = ii
+				b(ii,jj) = rb_element(kki,kkj,h1,h2)
+			end do
+		end do
+	end subroutine rb_block
+
+	subroutine rb_kernel_check(dev)
+		! time-reversal symmetry of the kernel, H(atilde,btilde) = conjg(H(a,b)) with atilde = sigma_a abar, for the
+		! states of three functions of the real basis table (the first, a middle one, the last: a function of a
+		! self-conjugate k point when there is one) in all combinations; dev is the largest
+		! |H(atilde,btilde) - conjg(H(a,b))| / (1 + |H(a,b)|).  The overlap matrices S(k) of the six states are built here
+		! (the fast kernel keeps one scratch matrix), so the check does not depend on the kernel mode.
+		real,intent(out) :: dev
+		integer :: fu(3),rows(6),fi,fj,i1,i2,m
+		complex,allocatable :: skc(:,:,:)
+		complex :: h1,h2
+		fu = (/1,max(1,rb_n/2),rb_n/)
+		do fi=1,3
+			rows(2*fi-1) = rb_row(fu(fi))
+			rows(2*fi) = rb_rowbar(fu(fi))
+		end do
+		allocate(skc(w90basis,w90basis,6))
+		do m=1,6
+			if (dft .eq. "S") then
+				call overlap(w90basis,nvec,rvec,ovp,kpt(stt_bse(4,rows(m)),1),kpt(stt_bse(4,rows(m)),2),kpt(stt_bse(4,rows(m)),3),skc(:,:,m))
+			else
+				skc(:,:,m) = cmplx(0.0,0.0)
+				do i1=1,w90basis
+					skc(i1,i1,m) = cmplx(1.0,0.0)
+				end do
+			end if
+		end do
+		dev = 0.0
+		do fi=1,3
+			do fj=1,3
+				i1 = 2*fi-1
+				i2 = 2*fj-1
+				h1 = rb_melem_sk(rows(i1),rows(i2),skc(:,:,i1),skc(:,:,i2))
+				h2 = real(rb_sgn(fu(fi))*rb_sgn(fu(fj)))*rb_melem_sk(rows(i1+1),rows(i2+1),skc(:,:,i1+1),skc(:,:,i2+1))
+				dev = max(dev,abs(h2-conjg(h1))/(1.0+abs(h1)))
+			end do
+		end do
+		deallocate(skc)
+	end subroutine rb_kernel_check
 
 
 end subroutine bsesolver

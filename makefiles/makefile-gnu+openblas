@@ -3,7 +3,7 @@ OMP=-fopenmp -mcmodel=large
 LIBS=-I/opt/OpenBLAS/include  -L/opt/OpenBLAS/lib    -lopenblas
 EXTRA=-Wno-argument-mismatch -Wargument-mismatch  -Wunderflow -Werror=line-truncation -DOPENBLAS
 DIR="./bin/"
-COND=-cpp -O2
+COND=-cpp -O2 -ffree-line-length-none
 
 
 
@@ -11,3 +11,7 @@ COND=-cpp -O2
 
 
  
+
+# Optional spglib support. Set SPGLIB_FCFLAGS=-DSPGLIB and supply -L... -lsymspg at link time.
+SPGLIB_FCFLAGS ?=
+SPGLIB_LDFLAGS ?=

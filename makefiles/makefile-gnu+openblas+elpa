@@ -1,0 +1,31 @@
+# gfortran + OpenMPI + OpenBLAS + ScaLAPACK + ELPA (OpenMP).
+#
+# Copy to ../makefile.inc and build with: make -j8 main
+# ELPA must be built with the same gfortran and MPI (the .mod files of other compilers cannot be read):
+#   configure --enable-openmp --enable-single-precision FC=mpifort CC=mpicc
+
+# OpenBLAS must be built with USE_OPENMP=1: ELPA calls it inside OpenMP regions, and a pthreads build hangs there
+# ("OpenBLAS Warning : Detect OpenMP Loop and this application may hang").
+OPENBLAS_ROOT ?= /opt/programs/openblas
+ELPA_ROOT ?= /path/to/elpa-gnu
+ELPA_VERSION ?= 2026.02.002
+# name of the library in Debian/Ubuntu; -lscalapack in most other installations
+SCALAPACK_LDFLAGS ?= -lscalapack-openmpi
+
+FOR=mpifort
+OMP=-fopenmp -mcmodel=large
+
+ELPA_FCFLAGS = -I$(ELPA_ROOT)/include/elpa_openmp-$(ELPA_VERSION)/modules
+ELPA_LDFLAGS = -L$(ELPA_ROOT)/lib -lelpa_openmp -Wl,-rpath,$(ELPA_ROOT)/lib
+
+# Fortran API version requested in elpa_init
+ELPA_API_VERSION = 20211125
+
+LIBS=$(ELPA_LDFLAGS) $(SCALAPACK_LDFLAGS) -L$(OPENBLAS_ROOT)/lib -lopenblas -Wl,-rpath,$(OPENBLAS_ROOT)/lib
+EXTRA=-DMPI -DOPENBLAS -DELPA -DELPA_API_VERSION=$(ELPA_API_VERSION) $(ELPA_FCFLAGS)
+DIR=./bin/
+COND=-cpp -O3 -march=native -ffree-line-length-none
+
+# Optional spglib support. Set SPGLIB_FCFLAGS=-DSPGLIB and supply -L... -lsymspg at link time.
+SPGLIB_FCFLAGS ?=
+SPGLIB_LDFLAGS ?=

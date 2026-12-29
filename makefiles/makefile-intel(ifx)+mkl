@@ -3,7 +3,8 @@ OMP=-qopenmp -shared-intel
 LIBS=-qmkl
 EXTRA= -DMKL
 DIR="./bin/"
-COND=-fpp -O2
+# -no-wrap-margin: without it list-directed output is cut at 80 columns
+COND=-fpp -O2 -no-wrap-margin
  
 
 
@@ -13,3 +14,7 @@ COND=-fpp -O2
 
 
  
+
+# Optional spglib support. Set SPGLIB_FCFLAGS=-DSPGLIB and supply -L... -lsymspg at link time.
+SPGLIB_FCFLAGS ?=
+SPGLIB_LDFLAGS ?=

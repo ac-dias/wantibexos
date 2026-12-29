@@ -1,0 +1,36 @@
+# NVIDIA HPC SDK (nvfortran) + its OpenMPI, BLAS/LAPACK (OpenBLAS) and ScaLAPACK + ELPA (OpenMP). CPU only.
+#
+# Copy to ../makefile.inc and build with: make -j8 main
+# ELPA must be built with the same nvfortran and MPI (the .mod files of other compilers cannot be read):
+#   OPAL_PREFIX=$(MPI_ROOT) OMPI_MCA_ess_singleton_isolated=1 configure --enable-openmp --enable-single-precision \
+#     FC=$(MPI_ROOT)/bin/mpifort CC=gcc FCFLAGS="-O2 -mp -fPIC" CFLAGS="-O3 -march=native -fPIC -I$(MPI_ROOT)/include"
+# (-fPIC: libtool does not know nvfortran; without the variable the MPI test of configure may hang.)
+
+NVHPC_ROOT ?= /opt/nvidia/hpc_sdk/Linux_x86_64/24.11
+MPI_ROOT ?= $(NVHPC_ROOT)/comm_libs/12.6/openmpi4/openmpi-4.1.5
+ELPA_ROOT ?= /path/to/elpa-nvhpc
+ELPA_VERSION ?= 2026.02.002
+
+# the MPI wrapper calls nvfortran by name
+export PATH := $(NVHPC_ROOT)/compilers/bin:$(PATH)
+FOR=$(MPI_ROOT)/bin/mpifort
+OMP=-mp
+
+# nvfortran writes the .mod files with -module (override keeps the assignment of the makefile from replacing it)
+override MOD_OUT_FLAG = -module ./build
+
+ELPA_FCFLAGS = -I$(ELPA_ROOT)/include/elpa_openmp-$(ELPA_VERSION)/modules
+ELPA_LDFLAGS = -L$(ELPA_ROOT)/lib -lelpa_openmp -Wl,-rpath,$(ELPA_ROOT)/lib
+
+# Fortran API version requested in elpa_init
+ELPA_API_VERSION = 20211125
+
+LIBS=$(ELPA_LDFLAGS) -L$(MPI_ROOT)/lib -lscalapack_lp64 -llapack_lp64 -lblas_lp64 \
+	-Wl,-rpath,$(MPI_ROOT)/lib -Wl,-rpath,$(NVHPC_ROOT)/compilers/lib
+EXTRA=-DMPI -DOPENBLAS -DELPA -DELPA_API_VERSION=$(ELPA_API_VERSION) $(ELPA_FCFLAGS)
+DIR=./bin/
+COND=-cpp -O3 -tp=native
+
+# Optional spglib support. Set SPGLIB_FCFLAGS=-DSPGLIB and supply -L... -lsymspg at link time.
+SPGLIB_FCFLAGS ?=
+SPGLIB_LDFLAGS ?=

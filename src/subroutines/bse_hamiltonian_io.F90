@@ -27,6 +27,37 @@ subroutine bse_hamiltonian_memory_report(unit,label,nrows,ncols)
 
 end subroutine bse_hamiltonian_memory_report
 
+subroutine bse_hamiltonian_memory_report_real(unit,label,nrows,ncols)
+
+	! the same for the real symmetric matrix of BSE_REAL= T (real single precision, 4 bytes per element)
+
+	implicit none
+
+	integer,intent(in) :: unit,nrows,ncols
+	character(len=*),intent(in) :: label
+	integer(kind=8) :: elements,bytes
+	real(kind=8) :: mib,gib
+
+	elements = int(nrows,kind=8)*int(ncols,kind=8)
+	bytes = 4_8*elements
+	mib = real(bytes,kind=8)/(1024.0d0*1024.0d0)
+	gib = mib/1024.0d0
+
+	write(unit,*) 'BSE Hamiltonian memory estimate before allocation:'
+	write(unit,*) 'storage:',trim(label)
+	write(unit,*) 'dimensions:',nrows,'x',ncols,'real(single) elements:',elements
+	write(unit,"(A,F12.3,A,F12.3,A)") 'memory:',mib,' MiB  (',gib,' GiB)'
+	call flush(unit)
+	if (unit /= 6) then
+		write(6,*) 'BSE Hamiltonian memory estimate before allocation:'
+		write(6,*) 'storage:',trim(label)
+		write(6,*) 'dimensions:',nrows,'x',ncols,'real(single) elements:',elements
+		write(6,"(A,F12.3,A,F12.3,A)") 'memory:',mib,' MiB  (',gib,' GiB)'
+		call flush(6)
+	end if
+
+end subroutine bse_hamiltonian_memory_report_real
+
 subroutine bse_hamiltonian_write(filename,metadata,nrows,ncols,hbse,ok)
 
 	implicit none
@@ -251,6 +282,44 @@ subroutine ipa_share_kblocks_complex(values,per_k,nk,comm,mpierror,block_element
 	end do
 
 end subroutine ipa_share_kblocks_complex
+
+
+subroutine ipa_share_klist_complex(values,per_k,nk,nrep,reps,comm,mpierror,block_elements)
+	! Each rank owns a consecutive range of positions in reps, but the
+	! coefficients are already stored at their full-mesh indices. Send only
+	! these columns, coalescing consecutive k without a second packed copy.
+	use mpi
+	implicit none
+	complex :: values(*)
+	integer(8),intent(in) :: per_k
+	integer,intent(in) :: nk,nrep,reps(nrep),comm,block_elements
+	integer,intent(out) :: mpierror
+	integer :: nranks,r,k1,k2,i,j
+	integer(8) :: first,nelem
+
+	call MPI_Comm_size(comm,nranks,mpierror)
+	if (mpierror/=MPI_SUCCESS) return
+	if (any(reps<1).or.any(reps>nk).or.per_k<=0) then
+		mpierror=MPI_ERR_ARG
+		return
+	end if
+	do r=0,nranks-1
+		call ipa_kblock(nranks,r,nrep,k1,k2)
+		i=k1
+		do while (i<=k2)
+			j=i
+			do while (j<k2)
+				if (reps(j+1)/=reps(j)+1) exit
+				j=j+1
+			end do
+			first=int(reps(i)-1,8)*per_k+1
+			nelem=int(j-i+1,8)*per_k
+			call bse_mpi_bcast_complex_blocks(values(first),nelem,r,comm,mpierror,block_elements)
+			if (mpierror/=MPI_SUCCESS) return
+			i=j+1
+		end do
+	end do
+end subroutine ipa_share_klist_complex
 
 
 subroutine ipa_share_kblocks_real(values,per_k,nk,comm,mpierror,block_elements)

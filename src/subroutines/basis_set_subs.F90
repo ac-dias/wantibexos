@@ -179,7 +179,9 @@ subroutine basis_stop(message,filename)
 	character(len=*),intent(in) :: message,filename
 
 	write(*,'(4A)') ' BASIS_SET= ',trim(filename),': ',trim(message)
-	stop 'Unable to read the basis set'
+	write(*,'(A)') ' Unable to read the basis set'
+	flush(6)
+	stop 1
 
 end subroutine basis_stop
 

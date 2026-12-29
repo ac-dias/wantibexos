@@ -97,11 +97,11 @@ program test_v2dlavg
 		vq=v2dlavg(q(2:4),zero,bare,grid,lat,1.e-6)
 		expected=vd*cos(.11*.31/2)**2-vq*sin(.2*.31/2)**2
 		got=matrizelbsekq('V2DLAVG   ',1.e-6,2,ed,0.,1.,0.,0.,grid,q,lat,st1,2.,-1.,c,v,k, &
-		    st2,2.,-1.,c,v,kp,'W',1,rvec,sk,sk,sk,sk,.true.,centers)
+		    st2,2.,-1.,c,v,kp,'W',1,rvec,sk,sk,sk,sk,.true.,centers,ff)
 		call close(real(got,8),real(expected,8),'finite-Q screened direct / bare exchange',2.d-6)
 		expected=expected*fermidisteh(2.,-1.,temperature)
 		got=matrizelbsekqtemp('V2DLAVG   ',1.e-6,2,ed,0.,1.,0.,0.,grid,q,lat,st1,2.,-1.,c,v,k, &
-		    st2,2.,-1.,c,v,kp,temperature,'W',1,rvec,sk,sk,sk,sk,.true.,centers)
+		    st2,2.,-1.,c,v,kp,temperature,'W',1,rvec,sk,sk,sk,sk,.true.,centers,ff)
 		call close(real(got,8),real(expected,8),'finite-T finite-Q dispatch',2.d-6)
 	end do
 	write(*,'(A,I0,A)') 'v2dlavg: PASS (',checks,' checks)'

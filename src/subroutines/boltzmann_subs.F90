@@ -20,6 +20,7 @@ end function ehlft
 
 function dfermidist(mu,temp,energy) !minus 1 multiplied for the Energy derivative of Fermi-Dirac distribution
 
+	use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
 
 	implicit none
 	
@@ -44,7 +45,7 @@ function dfermidist(mu,temp,energy) !minus 1 multiplied for the Energy derivativ
 	
 	dfermidist= (1.0/(4.0*keV*temp))*(1.0/cosh((energy-mu)/(2.0*keV*temp)))**2
 	
-	if (isnan(dfermidist)) then
+	if (ieee_is_nan(dfermidist)) then
 		
 		dfermidist = 0.0
 	

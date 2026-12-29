@@ -26,7 +26,8 @@ module bse_fastkernel
 	! the upper triangle i <= j is built and the states are ordered by k, k1 <= k2). fk_setup stores those pairs
 	! alone, with the images that bse_q_images returns for each (1 on most pairs, 2 or 3 on the zone boundary), so
 	! the table of a run on P ranks is about 1/P of the table of all pairs, and it is freed by fk_free once the
-	! Hamiltonian is built.
+	! Hamiltonian is built. A caller that uses only some pairs of needr x needc (the symmetry blocks: the seed of
+	! each star against the points of the stars it projects) passes them as kpairs.
 	!
 	! BSE_QFOLD = M > 1 (an M x M supercell run): the images of a pair are those of bse_q_images_fold (the shortest image of each
 	! of the M^2 classes q + g + Gamma_UC, up to 27 M^2 per pair, the numbering of matrizelbse); fk_setup takes M as mfold.
@@ -56,7 +57,7 @@ module bse_fastkernel
 
 contains
 
-	subroutine fk_setup(n,nvec,nb,nk,rvec,ovp,kb,rlat,vector,tau,mfold,needr,needc,upper,nimgtot,t_states,t_table)
+	subroutine fk_setup(n,nvec,nb,nk,rvec,ovp,kb,rlat,vector,tau,mfold,needr,needc,upper,nimgtot,t_states,t_table,kpairs)
 
 		use omp_lib
 
@@ -75,6 +76,8 @@ contains
 		logical,dimension(nk),intent(in) :: needr,needc
 		! only the pairs k1 <= k2 are needed (upper triangle of a Hamiltonian ordered by k)
 		logical,intent(in) :: upper
+		! only these (k1, k2) pairs, when given; each must have needr(k1) and needc(k2)
+		integer,dimension(:,:),intent(in),optional :: kpairs
 		integer,intent(out) :: nimgtot
 		double precision,intent(out) :: t_states,t_table
 
@@ -86,6 +89,7 @@ contains
 		real,allocatable,dimension(:) :: wsh
 		integer :: ik,ik1,ik2,s1,s2,n1,n2,img,nimg,j,b,nmax
 		integer(kind=8) :: total
+		logical,allocatable,dimension(:,:) :: want
 		double precision :: t0
 		complex,parameter :: c0=(0.0,0.0),c1=(1.0,0.0),ch=(0.5,0.0)
 
@@ -117,14 +121,24 @@ contains
 		! images of the stored pairs: where the images of each pair start in fk_vertex
 		nmax = 27*max(1,mfold)**2
 		allocate(gsh(3,nmax),wsh(nmax))
-		allocate(fk_first(max(1,n2),max(1,n1)))
+		allocate(fk_first(max(1,n2),max(1,n1)),want(max(1,n2),max(1,n1)))
 		fk_first = -1
+		want = .not. present(kpairs)
+		if (present(kpairs)) then
+			do j=1,size(kpairs,2)
+				s1 = fk_rmap(kpairs(1,j))
+				s2 = fk_cmap(kpairs(2,j))
+				if (s1 == 0 .or. s2 == 0) error stop 'fk_setup: a requested k pair is outside needr x needc'
+				want(s2,s1) = .true.
+			end do
+		end if
 		total = 0
 		do s1=1,n1
 			do s2=1,n2
 				ik1 = krow(s1)
 				ik2 = kcol(s2)
 				if (upper .and. ik1 > ik2) cycle
+				if (.not. want(s2,s1)) cycle
 				call fk_images(kb(:,ik1),kb(:,ik2),rlat,mfold,nmax,nimg,gsh,wsh)
 				fk_first(s2,s1) = int(total)
 				total = total + nimg

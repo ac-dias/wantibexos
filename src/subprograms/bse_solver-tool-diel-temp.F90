@@ -17,7 +17,8 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 	use omp_lib
 	use hamiltonian_input_variables
-	use input_variables, only: basisset, bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bseffecut, sysdim, bse_qfold, bse_nstates
+	use bse_tables, only: write_exciton
+	use input_variables, only: basisset, bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bseffecut, sysdim, bse_qfold, bse_nstates, tpv_layers
 	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_center_setup, &
 		center_phase_build, rmn_apply_q0_optical_correction, rmn_dfts_dipoles
 	use basis_set_subs, only: basis_t, basis_set_read
@@ -279,6 +280,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	if (bsecentgrad .and. use_ff) stop 'BSE_CENTER_GRAD and BSE_FF both correct the kernel vertices: use one of them'
 	if (use_ff .and. len_trim(bsefffile) == 0) stop 'BSE_FF= T requires BSE_FF_FILE'
 	if (bseffexch .and. .not. use_ff) stop 'BSE_FF_EXCHANGE= T requires BSE_FF= T'
+	if (tpv_layers .gt. 1) stop 'TPV_LAYERS > 1 is implemented for the zero-temperature BSE only'
 	call bse_qfold_check(bse_qfold,rlat,use_ff)
 	allocate(wannier_centers(3,w90basis))
 	wannier_centers=0.0
@@ -538,7 +540,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	ipa_t = 0.0d0
 	allocate(eigt(nc+nv,ngkpt))
 	eigt = 0.0
-	allocate(eaux(w90basis),vaux(w90basis,w90basis))
+	allocate(eaux(w90basis))
 	if (Node == 0) then
 		write(300,"(A,I0,A,I0,A,I0,A)") ' IPA: ',ngkpt,' k points, shared between ',Nodes,' MPI ranks of ',nthreads,' threads'
 		call flush(300)
@@ -561,6 +563,9 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	!$omp parallel do default(shared) private(i,j,l,h,eaux,vaux) reduction(min:egap)
 	do i=kfirst,klast
+		! vaux (the eigenvectors of one k point, N x N) on the heap and only for the k point in hand: a private copy of an allocatable array
+		! sits on the stack of the thread for the whole run (and needs KMP_STACKSIZE of N^2 x 8 bytes)
+		allocate(vaux(w90basis,w90basis))
 
 		call eigsys(nthreads,dft,systype,scs+tcor,exc,nocpk(i),ffactor,kpt(i,1),kpt(i,2),kpt(i,3),w90basis,nvec,&
 			    rlat,rvec,hopmatrices,&
@@ -596,6 +601,8 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			end do
 
 	
+
+		deallocate(vaux)
 	end do
 	!$omp end parallel do
 
@@ -612,7 +619,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
         
 #endif
 
-	deallocate(eaux,vaux)
+	deallocate(eaux)
 	ipa_t(1) = omp_get_wtime()-ipa_tw
 
 	! every rank receives the band indices, energies and eigenvectors of the k points of the other ranks, and the smallest direct gap
@@ -1218,6 +1225,9 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			call elpa_uninit(elpa_status)
 			call elpa_check(elpa_status, 'elpa_uninit', MPI_COMM_WORLD)
 			call bse_elpa_verify(dimbse,nstates,W,elpa_emin,elpa_emax,elpa_trace,Node,elpa_good)
+			! every rank decides alike, and none aborts before rank 0 has written (and flushed) the reason: an abort of
+			! another rank kills it with the message still in its buffer
+			call MPI_ALLREDUCE(MPI_IN_PLACE, elpa_good, 1, MPI_LOGICAL, MPI_LAND, MPI_COMM_WORLD, MPIError)
 			if (.not. elpa_good) call MPI_ABORT(MPI_COMM_WORLD, 1, MPIError)
 
 			! only the nstates lowest eigenpairs are defined: clear the other columns so that the
@@ -1328,7 +1338,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		if (Node == 0) then
 			if (bsewf) then
 				do i=excwf0,excwff
-					call excwf(outputfolder,ngkpt,kpt,nc,nv,nocpk,stt,W(i),i,hbse(:,i))
+					call write_exciton(kpt,nocpk,stt,W(i),i,hbse(:,i),vector,wannier_centers)
 				end do
 			end if
 
@@ -1361,7 +1371,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			do i=excwf0,excwff
 				call bse_eigenvector_column_dist(dimbse,hbse_dist,lld,locr,locc,mb,nb,myrow,mycol, &
 				                                     nprow,npcol,i,eigvec_dist,MPIError)
-				if (Node == 0) call excwf(outputfolder,ngkpt,kpt,nc,nv,nocpk,stt,W(i),i,eigvec_dist)
+				if (Node == 0) call write_exciton(kpt,nocpk,stt,W(i),i,eigvec_dist,vector,wannier_centers)
 			end do
 			deallocate(eigvec_dist)
 		end if
