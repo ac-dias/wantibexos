@@ -41,6 +41,28 @@ subroutine l_real_harmonics(l,lx,ly,lz)
 end subroutine l_real_harmonics
 
 
+! why Lx, Ly and Lz cannot be calculated with this basis set; blank: they can
+subroutine l_orb_check(dft,systype,basis,message)
+
+	use basis_set_subs, only: basis_t
+	implicit none
+
+	character(len=1) :: dft
+	character(len=4) :: systype
+	type(basis_t) :: basis
+	character(len=100) :: message
+
+	message = ''
+	if (any(basis%l < 0)) message = 'hybrid orbitals (l < 0) in BASIS_SET='
+	! the same order as in spin_z_matrix
+	if (dft .eq. "W" .and. systype .eq. "SOC") then
+		if (any(basis%spin(1::2) /= 1) .or. any(basis%spin(2::2) /= -1)) &
+			message = 'DFT=W with SOC needs alternating spin (1, -1, ...) in BASIS_SET='
+	end if
+
+end subroutine l_orb_check
+
+
 ! operators Lx, Ly and Lz in the basis of the Hamiltonian
 ! NP: one block; SP and SOC: diagonal in the spin, in the order of the rows of the basis set
 ! DFT=W: L; DFT=S: (S L + L S)/2, exact between functions of the same atom, symmetrized between atoms
@@ -55,15 +77,15 @@ subroutine l_orb_matrix(w90basis,dft,systype,basis,ovptp,lmx,lmy,lmz)
 	type(basis_t) :: basis
 	complex,dimension(w90basis,w90basis) :: ovptp,lmx,lmy,lmz
 
+	character(len=100) :: message
 	integer,dimension(w90basis) :: shell
 	complex,allocatable,dimension(:,:,:) :: lx,ly,lz
 	integer :: i,j,l,lmax
 
-	if (any(basis%l < 0)) stop 'Orbital angular momentum: hybrid orbitals (l < 0) in BASIS_SET='
-	! the same order as in spin_z_matrix
-	if (dft .eq. "W" .and. systype .eq. "SOC") then
-		if (any(basis%spin(1::2) /= 1) .or. any(basis%spin(2::2) /= -1)) &
-			stop 'Orbital angular momentum: DFT=W with SOC needs alternating spin (1, -1, ...) in BASIS_SET='
+	call l_orb_check(dft,systype,basis,message)
+	if (len_trim(message) > 0) then
+		write(*,'(2A)') ' Orbital angular momentum: ',trim(message)
+		stop 'Unable to calculate the orbital angular momentum'
 	end if
 
 	lmax = maxval(basis%l)

@@ -24,6 +24,16 @@ export KMP_STACKSIZE=XXXmb, being XXX the amount of virtual RAM per thread, I su
 Spin and orbital angular momentum textures
 ------------------------------------------
 
+`BANDS= T` writes, on the k-path and always, three files with the same columns (`k-path
+energy`, the three components and the orbital weight):
+
+- `bands.dat`: the expectation values of sigma (no factor 1/2);
+- `bands_lorb.dat`: those of L in units of hbar;
+- `bands_j.dat`: L + sigma/2.
+
+When L cannot be calculated (hybrid orbitals, or `DFT=W` with SOC and a basis set without
+alternating spin) the last two are not written and `log.dat` says why.
+
 With `DOS= T`, on the k mesh of the DOS, one file per band (`kx ky kz energy` and the
 three components):
 
@@ -31,8 +41,9 @@ three components):
 - `LORB_TXT= T`: `lorb_texture_band_N.dat`, the expectation values of L in units of hbar,
   each orbital about its own atom, from the l, m of `BASIS_SET=` (hybrid orbitals stop the
   program);
-- both: also `j_texture_band_N.dat`, L + sigma/2. In a `NP` model S = 0 in this sum: each
-  band holds both spins.
+- both: also `j_texture_band_N.dat`, L + sigma/2.
+
+In a `NP` model S = 0 in the sums L + sigma/2: each band holds both spins.
 
 The basis set must come from the current `wtb_interfaces` (orbitals with the sign of their
 names). For a Wannier90 model `log.dat` warns that the localization (`num_iter` > 0) can

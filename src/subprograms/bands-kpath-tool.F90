@@ -9,7 +9,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	use mpi_kdist
 	use hamiltonian_input_variables
 	use input_variables, only: projalgo
-	use basis_set_subs, only: basis_t, basis_set_read
+	use basis_set_subs, only: basis_t, basis_set_read, basis_w90_warning
 	use input_variables, only: basisset
 	implicit none
 
@@ -25,6 +25,9 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	real,allocatable,dimension(:) :: eigv
 
 	real,allocatable,dimension(:,:,:) :: ebands
+	real,allocatable,dimension(:,:,:) :: lbands !<L>: (band,k,xyz)
+	logical :: lorb
+	character(len=100) :: message
 
 	complex,allocatable,dimension(:,:) :: autovetores
 
@@ -37,6 +40,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	real :: lco
 
 	complex :: spz,spx,spy
+	complex :: lox,loy,loz
 
 	!variaveis kpoints
 
@@ -134,6 +138,14 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	! basis set of the Hamiltonian
 	call basis_set_read(basisset,w90basis,systype,basis)
 
+	! the bands do not need L: without it they are written as before
+	call l_orb_check(dft,systype,basis,message)
+	lorb = len_trim(message) == 0
+	if (root) then
+		if (dft .ne. "S") call basis_w90_warning(params,basis,2077)
+		if (.not. lorb) write(2077,"(A)") " WARNING: bands_lorb.dat and bands_j.dat were NOT written: "//trim(message)
+	end if
+
 
 	
 
@@ -193,7 +205,9 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 
 	!termino definicao kpath
 
+	allocate(lbands(w90basis,((nks/2)*nkpts),3))
 	ebands=0.0
+	lbands=0.0
 	nocpj=0
 	call kdist_range((nks/2)*nkpts,kfirst,klast)
 	
@@ -207,7 +221,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	
 	allocate(gwcor(w90basis))
 	call gwcor_read(outputfolder,w90basis,gwcor,"band structure")
-	!$omp parallel do default(shared) private(j,i,kp,kx,ky,kz,eigv,autovetores,ovptb,spx,spy,spz,lco,proj)	
+	!$omp parallel do default(shared) private(j,i,kp,kx,ky,kz,eigv,autovetores,ovptb,spx,spy,spz,lox,loy,loz,lco,proj)	
 	do j=kfirst,klast
 
 	        kp= kpts(j,1)
@@ -263,6 +277,12 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 			ebands(i,j,8) = ky
 			ebands(i,j,9) = kz									
 
+			if (lorb) then
+				call lorbvl(w90basis,autovetores(i,:),dft,systype,basis,ovptb,lox,loy,loz)
+				lbands(i,j,1) = real(lox)
+				lbands(i,j,2) = real(loy)
+				lbands(i,j,3) = real(loz)
+			end if
 
 		end do		 
 		     
@@ -297,6 +317,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 
 	! each rank filled its own block of k points, the rest is zero
 	call kdist_sum_r(ebands,size(ebands))
+	call kdist_sum_r(lbands,size(lbands))
 	call kdist_sum_i(nocpj,size(nocpj))
 	
 	
@@ -365,6 +386,13 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 
 
 
+	if (root .and. lorb) then
+		call bands_write('bands_lorb.dat','<lx> <ly> <lz>',lbands)
+		! J= L+S in units of hbar, S= sigma/2; NP: both spins in each band, <S>= 0 (spinvl gives <sz>= 1)
+		if (systype .ne. "NP") lbands = lbands+0.5*ebands(:,:,3:5)
+		call bands_write('bands_j.dat','<lx>+<sx>/2 <ly>+<sy>/2 <lz>+<sz>/2',lbands)
+	end if
+
 	deallocate(rvec,hopmatrices,ihopmatrices,ffactor)
 	
 	!if (dft .eq. "S") then
@@ -377,7 +405,7 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 	deallocate(kpts)
 	deallocate(orbweight)
 	deallocate(autovetores)
-	deallocate(ebands)
+	deallocate(ebands,lbands)
 	deallocate(ks)
 	deallocate(nocpj)
 
@@ -392,5 +420,30 @@ subroutine bandstool(nthreads,outputfolder,params,kpaths,orbw, &
 
 
 
+
+contains
+
+	! the layout of bands.dat with other expectation values
+	subroutine bands_write(filename,labels,val)
+
+	character(len=*),intent(in) :: filename,labels
+	real,dimension(:,:,:),intent(in) :: val
+	integer :: ib,ik,unitout,ierr
+
+	open(newunit=unitout,file=trim(outputfolder)//filename,status='unknown',iostat=ierr)
+	if (ierr /= 0) stop "Error opening bands angular momentum output file"
+
+	write(unitout,*) "#k-path energy "//labels//" orbital"
+	do ib=1,w90basis
+		write(unitout,*) "#band",ib
+		do ik=1,size(val,2)
+			write(unitout,"(1E20.8,1F20.8,4F20.6)") ebands(ib,ik,1),ebands(ib,ik,2),val(ib,ik,:),ebands(ib,ik,6)
+		end do
+		write(unitout,*)
+	end do
+
+	close(unitout)
+
+	end subroutine bands_write
 
 end subroutine bandstool
