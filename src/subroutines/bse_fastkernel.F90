@@ -82,8 +82,8 @@ contains
 		double precision,intent(out) :: t_states,t_table
 
 		complex,allocatable,dimension(:,:,:) :: av,lv,rv,bv
-		complex,allocatable,dimension(:,:) :: stb,tmp,tr,tb
-		complex,allocatable,dimension(:) :: e1,g
+		complex,allocatable,dimension(:,:) :: stb,tmp
+		complex,allocatable,dimension(:) :: e1
 		integer,allocatable,dimension(:) :: krow,kcol
 		real,allocatable,dimension(:,:) :: gsh
 		real,allocatable,dimension(:) :: wsh
@@ -188,7 +188,25 @@ contains
 		t0 = omp_get_wtime()
 		allocate(fk_vertex(nb,nb,max(1,nimgtot)))
 		fk_vertex = c0
-		!$omp parallel default(shared) private(s1,s2,ik1,ik2,img,nimg,gsh,wsh,g,tr,tb,j,b)
+		!$omp parallel default(shared)
+		call fill_vertex()
+		!$omp end parallel
+		deallocate(av,lv,rv,bv,krow,kcol)
+		t_table = omp_get_wtime() - t0
+
+	contains
+
+	! work arrays local to this routine, not private in the region: ifx 2022.2 stops with "already allocated"
+	subroutine fill_vertex()
+
+		implicit none
+
+		integer :: s1,s2,ik1,ik2,img,nimg,j,b
+		complex,allocatable,dimension(:) :: g
+		complex,allocatable,dimension(:,:) :: tr,tb
+		real,allocatable,dimension(:,:) :: gsh
+		real,allocatable,dimension(:) :: wsh
+
 		allocate(g(n),tr(n,nb),tb(n,nb),gsh(3,nmax),wsh(nmax))
 		!$omp do collapse(2) schedule(dynamic)
 		do s1=1,n1
@@ -215,9 +233,8 @@ contains
 		end do
 		!$omp end do
 		deallocate(g,tr,tb,gsh,wsh)
-		!$omp end parallel
-		deallocate(av,lv,rv,bv,krow,kcol)
-		t_table = omp_get_wtime() - t0
+
+	end subroutine fill_vertex
 
 	end subroutine fk_setup
 
