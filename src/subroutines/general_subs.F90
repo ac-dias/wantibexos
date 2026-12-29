@@ -831,7 +831,7 @@ end function fermidisteh
 
 
 
-! set by wtb_main: GW_MESH= T or GW_MESH_USE= T
+! set by wtb_main: GW_MESH= T
 module gwcor_mod
 	implicit none
 	logical :: gwcor_on = .false.

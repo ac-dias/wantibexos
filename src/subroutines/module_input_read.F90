@@ -459,7 +459,6 @@ module input_variables
 	logical :: tmcoef
 	logical :: dtfull,cpol
 	!logical :: bset,bsetbnd
-	logical :: pce 
 	logical :: renorm
 	logical :: emt
 	logical :: spintxt
@@ -500,9 +499,7 @@ module input_variables
 	
 	!gw variables
 	
-	logical :: gwmesh, gwbnd
-	logical :: gwmeshuse, gwbnduse
-	logical :: gwbsebnd
+	logical :: gwmesh
 	logical :: selfxonly
 	logical :: gwcorflag !GW_COR=
 	character(len=16) :: efmassalgo !EF_MASS_ALGO= an or num
@@ -692,7 +689,6 @@ subroutine input_read
 	temp = 0.0
 	
 	
-	pce = .false.
 	ses = "AM15G"
 	ctemp = 298.15 
 	tmax = 5E-06
@@ -729,10 +725,6 @@ subroutine input_read
 		
 
 	gwmesh = .false.
-	gwbnd = .false.
-	gwmeshuse = .false.
-	gwbnduse = .false.
-	gwbsebnd = .false.
 	gwcorflag = .false.
 	efmassalgo = "an"
 	projalgo = "lowdin"
@@ -905,10 +897,6 @@ subroutine input_read
 
 		read(b,*) renorm 	
 	
-	case ("PCE=")
-
-		read(b,*) pce 	
-		
 	case ("SES=")
 
 		read(b,*) ses
@@ -1313,26 +1301,10 @@ subroutine input_read
 
 		read(b,*) gwmesh		
 
-	case ("GW_MESH_USE=")
-
-		read(b,*) gwmeshuse
-		
-	case ("GW_BND=")
-
-		read(b,*) gwbnd		
-
-	case ("GW_BND_USE=")
-
-		read(b,*) gwbnduse
-
 	case ("GW_COR=")
 
 		read(b,*) gwcorflag
 
-	case ("GW_BSE_BND_USE=")
-
-		read(b,*) gwbsebnd
-		
 	case ("KTOL_GW=")
 
 		read(b,*) ktolgw 
@@ -1406,12 +1378,12 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 		     mshift,coultype,bandscalc,doscalc,bse,bsepol,bsekpath,spec,&
 		     spdiel,spdielpol,sppolbz,berryk,berrybz,pponly,bsewf,excwf0,excwff,&
 		     tmcoef,ez,w,lc,r0,sysdim,dtfull,cpol,cshift,dft,&
-		     st,phavg,temp,ta,pce,ses,ctemp,tmax,eg,egd,egs,ebgs,renorm,emt,emfile,&
+		     st,phavg,temp,ta,ses,ctemp,tmax,eg,egd,egs,ebgs,renorm,emt,emfile,&
 		     dk,nocpf,fermishift,bsealgo,bsekpathmpi,bsekpathcheckpoint,bsekpathcheckpointfile,spintxt,meshgen,exc,&
 		     mag,boltz,nmu,nsteps,mu0,&
 		     bsehamwrite,bsehamread,bsehamfile,&
 		     muf,btemp,klat,elft,hlft,smeboltz,ni,ns,edielgw,coultypegw,&
-		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,&
+		     nomega,omegamax,gwmesh,ktolgw,smegw,selfxonly,&
 		     rnmgw,gwalgo,&
 		     gwmem,gwfreq,ppmomega,gwnpoles,nocponly)
 #ifdef MPI
@@ -1419,7 +1391,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 #endif
 	use input_variables, only: tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates, &
 				   gwcorflag,efmassalgo,projalgo,basisset,bsecenterfile,bseff,bsefffile, &
-				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype,bsermatkey
+				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
 	integer :: unitout
@@ -1467,7 +1439,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	logical :: berryk,berrybz,pponly,bsewf
 	logical :: dtfull,cpol	
 	!logical :: bset,bsetbnd
-	logical :: pce,renorm
+	logical :: renorm
 	logical :: emt,spintxt	
 	!logical :: lowdin
 	logical :: boltz
@@ -1493,9 +1465,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	
 	!gw variables
 	
-	logical :: gwmesh, gwbnd
-	logical :: gwmeshuse, gwbnduse
-	logical :: gwbsebnd
+	logical :: gwmesh
 	logical :: selfxonly,nocponly
 	real :: gwmem,ppmomega
 	character(len=4) :: gwfreq
@@ -1552,7 +1522,6 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A8,L1)") "TMCOEF= ",tmcoef
 	write(unitout,"(A8,L1)") "DTDIAG= ",dtfull
 	write(unitout,"(A6,L1)") "CPOL= ",cpol
-	!write(unitout,"(A5,L1)") "PCE= ",pce
 	write(unitout,"(A11,L1)") "EM_TENSOR= ",emt
 
 
@@ -1560,117 +1529,113 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A7,L1)") "BOLTZ= ",boltz
 	write(unitout,"(A9,L1)") "GW_MESH= ",gwmesh
 	write(unitout,"(A8,L1)") "GW_COR= ",gwcorflag
-	!write(unitout,"(A13,L1)") "GW_MESH_USE= ",gwmeshuse
-	!write(unitout,"(A8,L1)") "GW_BND= ",gwbnd
-	!write(unitout,"(A12,L1)") "GW_BND_USE= ",gwbnduse
-	!write(unitout,"(A16,L1)") "GW_BSE_BND_USE= ",gwbsebnd										
 	write(unitout,*)
 	write(unitout,*) "K-MESH"
 	write(unitout,*)
 	write(unitout,"(A11,A15)") "KMESH_GEN= ", meshgen
 	write(unitout,"(A11,A15)") "MESH_TYPE= ", meshtype
-	write(unitout,"(A4,F10.4)") "RK= ", rk
+	write(unitout,"(A4,G0.7)") "RK= ", rk
 	write(unitout,"(A5,I0)") "NGX= ", ngrid(1)
 	write(unitout,"(A5,I0)") "NGY= ", ngrid(2)
 	write(unitout,"(A5,I0)") "NGZ= ", ngrid(3)
-	write(unitout,"(A9,F8.4)") "SHIFT_1= ", mshift(1)
-	write(unitout,"(A9,F8.4)") "SHIFT_2= ", mshift(2)
-	write(unitout,"(A9,F8.4)") "SHIFT_3= ", mshift(3)
+	write(unitout,"(A9,G0.7)") "SHIFT_1= ", mshift(1)
+	write(unitout,"(A9,G0.7)") "SHIFT_2= ", mshift(2)
+	write(unitout,"(A9,G0.7)") "SHIFT_3= ", mshift(3)
 	write(unitout,*)
 	write(unitout,*) "DOS"
 	write(unitout,*)
 	!write(unitout,"(A8,F8.4)") "ENDOSI= ", edos0
 	!write(unitout,"(A8,F8.4)") "ENDOSF= ", edosf
 	write(unitout,"(A7,I0)") "NEDOS= ", int(numdos)
-	write(unitout,"(A7,F8.4)") "SIGMA= ", sme
+	write(unitout,"(A7,G0.7)") "SIGMA= ", sme
 	write(unitout,"(A)") "PROJ_ALGO= "//trim(projalgo)	
 	write(unitout,*)
 	write(unitout,*) "BSE/OPTICAL PROPERTIES"
 	write(unitout,*)
 	write(unitout,"(A10,A12)") "BSE_ALGO= ", bsealgo
 	write(unitout,"(A)") "BSE_CENTER_FILE= "//trim(bsecenterfile)
-	! BSE_RMAT_FILE= is the same file name given with the other key
-	if (bsermatkey) write(unitout,"(A)") "BSE_RMAT_FILE= "//trim(bsecenterfile)
+	! wtb_main stops before the log is opened when BSE_RMAT_FILE= is given
+	write(unitout,"(A)") "BSE_RMAT_FILE= not used (former name of BSE_CENTER_FILE=)"
 	write(unitout,"(A8,L1)") "BSE_FF= ",bseff
 	write(unitout,"(A)") "BSE_FF_FILE= "//trim(bsefffile)
 	write(unitout,"(A17,L1)") "BSE_FF_EXCHANGE= ",bseffexch
-	write(unitout,"(A13,F10.4)") "BSE_FF_ECUT= ",bseffecut
+	write(unitout,"(A13,G0.7)") "BSE_FF_ECUT= ",bseffecut
 	write(unitout,"(A17,L1)") "BSE_CENTER_GRAD= ",bsecentgrad
 	write(unitout,"(A)") "BSE_EPH_FILE= "//trim(bse_eph_file)
-	write(unitout,"(A13,F10.6)") "BSE_EPH_ETA= ",bse_eph_eta
-	write(unitout,"(A14,F10.4)") "BSE_EPH_TEMP= ",bse_eph_temp
+	write(unitout,"(A13,G0.7)") "BSE_EPH_ETA= ",bse_eph_eta
+	write(unitout,"(A14,G0.7)") "BSE_EPH_TEMP= ",bse_eph_temp
 	write(unitout,"(A14,I0)") "BSE_NSTATES= ", bse_nstates
 	write(unitout,"(A15,A12)") "BSE_KPATH_MPI= ", bsekpathmpi
 	write(unitout,"(A22,L1)") "BSE_KPATH_CHECKPOINT= ", bsekpathcheckpoint
 	write(unitout,"(A27,A70)") "BSE_KPATH_CHECKPOINT_FILE= ", bsekpathcheckpointfile
 	write(unitout,"(A9,I0)") "NBANDSC= ", nc
 	write(unitout,"(A9,I0)") "NBANDSV= ", nv
-	write(unitout,"(A9,F8.4)") "ENSPECI= ", ebse0
-	write(unitout,"(A9,F8.4)") "ENSPECF= ", ebsef
+	write(unitout,"(A9,G0.7)") "ENSPECI= ", ebse0
+	write(unitout,"(A9,G0.7)") "ENSPECF= ", ebsef
 	write(unitout,"(A8,I0)") "NESPEC= ", int(numbse)
-	write(unitout,"(A6,F8.4)") "KTOL= ", ktol
+	write(unitout,"(A6,G0.7)") "KTOL= ", ktol
 	write(unitout,"(A10,I0)") "EXC_WF_I= ",excwf0
 	write(unitout,"(A10,I0)") "EXC_WF_F= ",excwff
 	write(unitout,"(A13,A10)") "COULOMB_POT= ",coultype
-	write(unitout,"(A8,F8.4)") "CSHIFT= ", cshift	
+	write(unitout,"(A8,G0.7)") "CSHIFT= ", cshift	
 	write(unitout,"(A6,L1)") "RNMD= ",renorm
-	write(unitout,"(A4,F8.4)") "NI= ",ni
-	write(unitout,"(A4,F8.4)") "NS= ",ns				
+	write(unitout,"(A4,G0.7)") "NI= ",ni
+	write(unitout,"(A4,G0.7)") "NS= ",ns				
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR COULOMB POTENTIALS"
 	write(unitout,*)
-	write(unitout,"(A9,F8.4)") "EDIEL_Z= ",ez
-	write(unitout,"(A8,F8.4)") "W_COUL= ",w
-	write(unitout,"(A4,F8.4)") "LC= ",lc
-	write(unitout,"(A5,F8.4)") "R_0= ",r0
-	write(unitout,"(A9,F8.4)") "EDIEL_T= ", ediel(1)
-	write(unitout,"(A9,F8.4)") "EDIEL_B= ", ediel(3)
-	write(unitout,"(A7,F8.4)") "EDIEL= ", ediel(2)
-	write(unitout,"(A11,F8.4)") "TPV_KAPPA= ",tpv_kappa
-	write(unitout,"(A9,F8.4)") "TPV_QTF= ",tpv_qtf
-	write(unitout,"(A9,F8.4)") "TPV_HWP= ",tpv_hwp
-	write(unitout,"(A15,F8.4)") "TPV_THICKNESS= ",tpv_thickness
-	write(unitout,"(A11,F8.4)") "TPV_ALPHA= ",tpv_alpha
+	write(unitout,"(A9,G0.7)") "EDIEL_Z= ",ez
+	write(unitout,"(A8,G0.7)") "W_COUL= ",w
+	write(unitout,"(A4,G0.7)") "LC= ",lc
+	write(unitout,"(A5,G0.7)") "R_0= ",r0
+	write(unitout,"(A9,G0.7)") "EDIEL_T= ", ediel(1)
+	write(unitout,"(A9,G0.7)") "EDIEL_B= ", ediel(3)
+	write(unitout,"(A7,G0.7)") "EDIEL= ", ediel(2)
+	write(unitout,"(A11,G0.7)") "TPV_KAPPA= ",tpv_kappa
+	write(unitout,"(A9,G0.7)") "TPV_QTF= ",tpv_qtf
+	write(unitout,"(A9,G0.7)") "TPV_HWP= ",tpv_hwp
+	write(unitout,"(A15,G0.7)") "TPV_THICKNESS= ",tpv_thickness
+	write(unitout,"(A11,G0.7)") "TPV_ALPHA= ",tpv_alpha
 	write(unitout,"(A14,L2)") "TPV_CELLAVG= ",tpv_cellavg
 	write(unitout,"(A12,I0)") "BSE_QFOLD= ",bse_qfold
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR BSE with Temperature Effects"
 	write(unitout,*)
 	write(unitout,"(A4,A2)") "TA= ",ta			
-	write(unitout,"(A4,F8.4)") "ST= ",st
-	write(unitout,"(A7,F8.4)") "PHAVG= ",phavg
-	write(unitout,"(A6,F8.4)") "TEMP= ",temp
+	write(unitout,"(A4,G0.7)") "ST= ",st
+	write(unitout,"(A7,G0.7)") "PHAVG= ",phavg
+	write(unitout,"(A6,G0.7)") "TEMP= ",temp
 	write(unitout,*)	
 	write(unitout,*) "PARAMETERS FOR PCE"
 	write(unitout,*)
 	write(unitout,"(A5,A6)") "SES= ",ses
-	write(unitout,"(A7,F8.4)") "CTEMP= ",ctemp
+	write(unitout,"(A7,G0.7)") "CTEMP= ",ctemp
 	write(unitout,"(A7,E15.4)") "THMAX= ",tmax				
-	write(unitout,"(A4,F8.4)") "EG= ",eg
-	write(unitout,"(A5,F8.4)") "EGD= ",egd
-	write(unitout,"(A5,F8.4)") "EGS= ",egs
-	write(unitout,"(A6,F8.4)") "EBGS= ",ebgs
+	write(unitout,"(A4,G0.7)") "EG= ",eg
+	write(unitout,"(A5,G0.7)") "EGD= ",egd
+	write(unitout,"(A5,G0.7)") "EGS= ",egs
+	write(unitout,"(A6,G0.7)") "EBGS= ",ebgs
 	write(unitout,*)
 	write(unitout,*) "Effective Mass"
 	write(unitout,*)
-	write(unitout,"(A4,F8.4)") "dK= ",dk	
+	write(unitout,"(A4,G0.7)") "dK= ",dk	
 	write(unitout,"(A)") "EF_MASS_ALGO= "//trim(efmassalgo)					
 	write(unitout,*)
 	write(unitout,*) "OTHERS"
 	write(unitout,*)
-	write(unitout,"(A13,F8.4)") "FERMI_SHIFT= ",fermishift
+	write(unitout,"(A13,G0.7)") "FERMI_SHIFT= ",fermishift
 	write(unitout,"(A7,I0)") "NOCPF= ", nocpf	
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR BOLTZMANN TRANSPORT"
 	write(unitout,*)
-	write(unitout,"(A7,F8.4)") "BTEMP= ",btemp
+	write(unitout,"(A7,G0.7)") "BTEMP= ",btemp
 	write(unitout,"(A9,I0)") "NEBOLTZ= ",nsteps
 	write(unitout,"(A6,I0)") "NEMU= ",nmu
-	write(unitout,"(A6,F8.4)") "MU_I= ",mu0
-	write(unitout,"(A6,F8.4)") "MU_F= ",muf
-	write(unitout,"(A10,F8.4)") "KappaL_X= ",klat(1)
-	write(unitout,"(A10,F8.4)") "KappaL_Y= ",klat(2)
-	write(unitout,"(A10,F8.4)") "KappaL_Z= ",klat(3)		
+	write(unitout,"(A6,G0.7)") "MU_I= ",mu0
+	write(unitout,"(A6,G0.7)") "MU_F= ",muf
+	write(unitout,"(A10,G0.7)") "KappaL_X= ",klat(1)
+	write(unitout,"(A10,G0.7)") "KappaL_Y= ",klat(2)
+	write(unitout,"(A10,G0.7)") "KappaL_Z= ",klat(3)		
 	write(unitout,"(A8,E15.4)") "ELFT_X= ",elft(1)
 	write(unitout,"(A8,E15.4)") "ELFT_Y= ",elft(2)
 	write(unitout,"(A8,E15.4)") "ELFT_Z= ",elft(3)		
@@ -1681,31 +1646,31 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,*)								
 	write(unitout,*) "EXTERNAL HAMILTONIANS"
 	write(unitout,*)
-	write(unitout,"(A10,F8.4)") "SPIN_EXC= ", exc
-	write(unitout,"(A7,F8.4)") "MAG_X= ", mag(1)
-	write(unitout,"(A7,F8.4)") "MAG_Y= ", mag(2)
-	write(unitout,"(A7,F8.4)") "MAG_Z= ", mag(3)
+	write(unitout,"(A10,G0.7)") "SPIN_EXC= ", exc
+	write(unitout,"(A7,G0.7)") "MAG_X= ", mag(1)
+	write(unitout,"(A7,G0.7)") "MAG_Y= ", mag(2)
+	write(unitout,"(A7,G0.7)") "MAG_Z= ", mag(3)
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR GW CALCULATION"
 	write(unitout,"(A11,A12)") "G0W0_ALGO= ", gwalgo	
-	write(unitout,"(A8,F10.3)") "GW_MEM= ",gwmem
+	write(unitout,"(A8,G0.7)") "GW_MEM= ",gwmem
 	write(unitout,"(A9,A4)") "GW_FREQ= ",gwfreq
-	if (gwfreq .eq. "ppm") write(unitout,"(A14,F10.3)") "GW_PPM_OMEGA= ",ppmomega
-	if (gwfreq .eq. "mpa") write(unitout,"(A11,I0)") "GW_NPOLES= ",gwnpoles
+	write(unitout,"(A14,G0.7)") "GW_PPM_OMEGA= ",ppmomega
+	write(unitout,"(A11,I0)") "GW_NPOLES= ",gwnpoles
 	write(unitout,"(A8,I0)") "NOMEGA= ",nomega
-	write(unitout,"(A10,F8.4)") "OMEGAMAX= ",omegamax
-	write(unitout,"(A8,F8.4)") "KTOL_GW= ", ktolgw
-	write(unitout,"(A7,F8.4)") "RNM_GW= ", rnmgw	
-	write(unitout,"(A9,F8.4)") "SIGMA_GW= ", smegw	
+	write(unitout,"(A10,G0.7)") "OMEGAMAX= ",omegamax
+	write(unitout,"(A8,G0.7)") "KTOL_GW= ", ktolgw
+	write(unitout,"(A7,G0.7)") "RNM_GW= ", rnmgw	
+	write(unitout,"(A9,G0.7)") "SIGMA_GW= ", smegw	
 	write(unitout,"(A16,A5)") "COULOMB_POT_GW= ",coultypegw
 	write(unitout,"(A13,L1)") "SELF_X_ONLY= ",selfxonly
 	write(unitout,"(A11,L1)") "NOCP_ONLY= ",nocponly
 	write(unitout,*)
 	write(unitout,*) "PARAMETERS FOR GW COULOMB POTENTIALS"
 	write(unitout,*)
-	write(unitout,"(A12,F8.4)") "EDIEL_T_GW= ", edielgw(1)
-	write(unitout,"(A12,F8.4)") "EDIEL_B_GW= ", edielgw(3)
-	write(unitout,"(A10,F8.4)") "EDIEL_GW= ", edielgw(2)			
+	write(unitout,"(A12,G0.7)") "EDIEL_T_GW= ", edielgw(1)
+	write(unitout,"(A12,G0.7)") "EDIEL_B_GW= ", edielgw(3)
+	write(unitout,"(A10,G0.7)") "EDIEL_GW= ", edielgw(2)			
 	!write(unitout,*) "LOWDIN ORBITALS"
 	!write(unitout,*)
 	!write(unitout,"(A8,L1)") "LOWDIN= ", lowdin

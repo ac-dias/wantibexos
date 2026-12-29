@@ -112,12 +112,12 @@ use bse_q_optics, only: rmn_check_centres
 		     mshift,coultype,bandscalc,doscalc,bse,bsepol,bsekpath,spec,&
 		     spdiel,spdielpol,sppolbz,berryk,berrybz,pponly,bsewf,excwf0,excwff,&
 		     tmcoef,ez,w,lc,r0,sysdim,dtfull,cpol,cshift,dft,&
-		     st,phavg,temp,ta,pce,ses,ctemp,tmax,eg,egd,egs,ebgs,renorm,emt,emfile,&
+		     st,phavg,temp,ta,ses,ctemp,tmax,eg,egd,egs,ebgs,renorm,emt,emfile,&
 		     dk,nocpf,fermishift,bsealgo,bsekpathmpi,bsekpathcheckpoint,bsekpathcheckpointfile,spintxt, &
 		     meshgen,exc,mag,boltz,nmu,nsteps,mu0,&
 		     bsehamwrite,bsehamread,bsehamfile,&
 		     muf,btemp,klat,elft,hlft,smeboltz,ni,ns,edielgw,coultypegw,&
-		     nomega,omegamax,gwmesh,gwmeshuse,gwbnd,gwbnduse,gwbsebnd,ktolgw,smegw,selfxonly,&
+		     nomega,omegamax,gwmesh,ktolgw,smegw,selfxonly,&
 		     rnmgw,gwalgo,&
 		     gwmem,gwfreq,ppmomega,gwnpoles,nocponly)
 		     
@@ -456,19 +456,6 @@ use bse_q_optics, only: rmn_check_centres
 
 
 
-	!if (pce) then
-	
-	 !call pcecalc(outputfolder,numbse,"IPA",ctemp,ses,tmax,eg,egd)
-	
-	!	 write(2077,*) "PCE with single particle absortion spectrum"
-        ! call flush(2077)
-		 
-	!call pcecalc(outputfolder,numbse,"BSE",ctemp,ses,tmax,egs,ebgs)	
-		 
-	!	 write(2077,*) "PCE with excitonic effects (BSE)"
-        ! call flush(2077)
-	
-	!end if
 
 
 	call cpu_time(tf)
