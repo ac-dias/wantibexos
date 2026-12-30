@@ -985,6 +985,10 @@ subroutine input_read
 	case ("TEMP=")
 
 		read(b,*) temp 	
+		if (temp < 0.0) then
+			write(*,*) "TEMP= must not be negative (kelvin)"
+			stop 1
+		end if
 	
 	case ("PHAVG=")
 
@@ -1293,6 +1297,10 @@ subroutine input_read
 	case ("BTEMP=")
 
 		read(b,*) btemp
+		if (btemp <= 0.0) then
+			write(*,*) "BTEMP= must be positive (kelvin)"
+			stop 1
+		end if
 		
 	case ("NEBOLTZ=")
 

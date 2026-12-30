@@ -603,19 +603,13 @@ function fermidisteh(ec,ev,temp) !distribuição fermi-dirac -> fv-fc
 	implicit none
 	
 	real :: fermidisteh
-	real :: ec,ev,temp
+	real,intent(in) :: ec,ev,temp
 	real,parameter :: efermi = 0d0
 	real,parameter :: kb =8.617330350E-5
 	real :: beta
 	real :: fv,fc
 	
-	if ( temp .eq. 0d0 ) then
-	
-		temp = 1E-8
-	
-	end if	
-
-	beta = 1.0/(kb*temp)
+	beta = 1.0/(kb*max(temp,1E-8)) ! temp = 0: no division by zero
 	
 	fv = 1.0/ (exp((ev-efermi)*beta)+1.0)
 	

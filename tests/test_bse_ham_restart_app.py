@@ -83,6 +83,10 @@ def main():
                 assert table and same_result(table, ref), ('read', same, path/'run.log')
             for change in CHANGES:
                 refused(path, ranks, {**thermal, **change}, {k+'=' for k in change})
+            for bad, message in (({'TEMP': -1}, ' TEMP= must not be negative'), ({'BTEMP': -1}, 'BTEMP= must be positive'),
+                                 ({'BTEMP': 0}, 'BTEMP= must be positive')):
+                table, out = run(path, ranks, {**thermal, **bad})
+                assert table is None and message in out, (bad, path/'run.log')
             if thermal:
                 refused(path, ranks, {**thermal, 'TEMP': 90}, {'TEMP='})
                 refused(path, ranks, {}, {k+'=' for k in THERMAL})
