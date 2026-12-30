@@ -361,6 +361,11 @@ test-isolation: $(MAIN_EXEC)
 test-gw-cor: $(MAIN_EXEC)
 	$(PYTHON) tests/test_gw_cor_app.py $(MAIN_EXEC)
 
+# values of the bands, DOS and effective mass against numpy
+.PHONY: test-electronic
+test-electronic: $(MAIN_EXEC)
+	$(PYTHON) tests/test_electronic_app.py $(MAIN_EXEC)
+
 .PHONY: test-symmetry test-sym-models test-sym-full test-bse-sym
 test-sym-models:
 	$(PYTHON) tests/test_sym_models.py

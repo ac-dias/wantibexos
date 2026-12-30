@@ -911,7 +911,7 @@ subroutine input_read
 
 		read(b,*) bse_eph_temp
 
-	case ("dK=")
+	case ("DK=")
 
 		read(b,*) dk
 	
@@ -1318,15 +1318,15 @@ subroutine input_read
 
 		read(b,*) muf
 	
-	case ("KappaL_X=")
+	case ("KAPPAL_X=")
 		
 		read(b,*) klat(1)
 		
-	case ("KappaL_Y=")
+	case ("KAPPAL_Y=")
 		
 		read(b,*) klat(2)
 		
-	case ("KappaL_Z=")
+	case ("KAPPAL_Z=")
 		
 		read(b,*) klat(3)				
 															 

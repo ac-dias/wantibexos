@@ -1669,6 +1669,10 @@ with the spectra made later with `PP_ONLY= T`. One process and one thread; MPI i
 `make test-gw-cor` (numpy) checks the values of the BSE and of its q path with `GW_COR= T`, at `TEMP=` 0, 80 and 3000, against
 the scissor of `PARAMS_FILE=` and against a Hamiltonian that already has the correction of each band. `--mpiexec` adds 2 ranks.
 
+`make test-electronic` (numpy) checks the energies, spins, projections and gaps of `BANDS= T` and `DOS= T`, the DOS and the
+effective masses (`EF_MASS_ALGO= an` and `num`) against an independent calculation, for generated models without spin, spin
+polarized and with spin-orbit coupling, in the `DFT=S` and `DFT=W` layouts.
+
 Tight-binding file layout (`DFT=S`)
 -----------------------------------
 
