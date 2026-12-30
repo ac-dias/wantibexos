@@ -92,7 +92,8 @@ SUBPROGRAM_NAMES := \
     sp_solver-tool-diel \
     boltzmann_transport \
     emission_PL \
-    s_gw_mesh 
+    s_gw_mesh \
+    z2_invariant
 
 SUBROUTINE_OBJS := $(foreach name,$(SUBROUTINE_NAMES),$(BUILD_DIR)/subroutines/$(name).o)
 SUBPROGRAM_OBJS := $(foreach name,$(SUBPROGRAM_NAMES),$(BUILD_DIR)/subprograms/$(name).o)
@@ -113,7 +114,8 @@ $(BUILD_DIR)/subroutines/bse_subs.o $(BUILD_DIR)/subroutines/bse_subs_temp.o $(B
     $(BUILD_DIR)/subroutines/bse_formfactor.o
 $(BUILD_DIR)/subprograms/bands-kpath-tool.o $(BUILD_DIR)/subprograms/tdos-tool-stxt.o \
     $(BUILD_DIR)/subprograms/boltzmann_transport.o $(BUILD_DIR)/subprograms/berry_curvature_bz-tool.o \
-    $(BUILD_DIR)/subprograms/berry_curvature_kpath-tool.o $(BUILD_DIR)/subprograms/sp_opt_bz-tool.o $(BUILD_DIR)/subprograms/s_gw_mesh.o: \
+    $(BUILD_DIR)/subprograms/berry_curvature_kpath-tool.o $(BUILD_DIR)/subprograms/sp_opt_bz-tool.o $(BUILD_DIR)/subprograms/s_gw_mesh.o \
+    $(BUILD_DIR)/subprograms/z2_invariant.o: \
     $(BUILD_DIR)/subroutines/mpi_kdist.o
 $(BUILD_DIR)/subroutines/mpi_kdist.o: $(BUILD_DIR)/subroutines/bse_hamiltonian_io.o
 # the input list kept in the saved BSE matrices and checkpoints
@@ -375,6 +377,11 @@ test-transport: $(MAIN_EXEC)
 .PHONY: test-berry
 test-berry: $(MAIN_EXEC)
 	$(PYTHON) tests/test_berry_app.py $(MAIN_EXEC)
+
+# Z2 invariant against the parity criterion
+.PHONY: test-z2
+test-z2: $(MAIN_EXEC)
+	$(PYTHON) tests/test_z2_app.py $(MAIN_EXEC)
 
 .PHONY: test-symmetry test-sym-models test-sym-full test-bse-sym
 test-sym-models:

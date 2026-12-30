@@ -451,7 +451,7 @@ module input_variables
 	logical :: bse,bsepol,bsekpath
 	logical :: spdiel,spdielpol,sppolbz
 	logical :: spec
-	logical :: berryk,berrybz
+	logical :: berryk,berrybz,z2calc
 	logical :: pponly
 	logical :: bsewf,bse_wf_export
 	logical :: bsehamwrite,bsehamread
@@ -632,6 +632,7 @@ subroutine input_read
 	berryk = .false.
 
 	berrybz = .false.
+	z2calc = .false.
 	
 	pponly = .false.
 	
@@ -1129,6 +1130,10 @@ subroutine input_read
 
 		read(b,*) berrybz
 
+	case ("Z2=")
+
+		read(b,*) z2calc
+
 	case ("BERRY=")
 
 		read(b,*) berryk
@@ -1585,7 +1590,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 				   bse_sym_average,bse_real,bse_wf_export,tpv_layers,tpv_layersep, &
 				   tpv_kappa,tpv_qtf,tpv_hwp,tpv_thickness,tpv_alpha,tpv_cellavg,bse_qfold,bse_nstates, &
 				   gwcorflag,efmassalgo,projalgo,lorbit,basisset,bsecenterfile,bseff,bsefffile, &
-				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype
+				   bsecentgrad,bseffexch,bseffecut,bse_eph_file,bse_eph_eta,bse_eph_temp,rk,meshtype,z2calc
 	use hamiltonian_input_variables, only: paramsformat
 	implicit none
 	integer :: unitout
@@ -1707,6 +1712,7 @@ subroutine param_out(unitout,nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos,
 	write(unitout,"(A8,L1)")  "OPT_BZ= ",sppolbz
 	write(unitout,"(A6,L1)")  "SPEC= ",spec
 	write(unitout,"(A10,L1)") "BERRY_BZ= ",berrybz
+	write(unitout,"(A4,L1)") "Z2= ",z2calc
 	write(unitout,"(A7,L1)")  "BERRY= ",berryk
 	write(unitout,"(A9,L1)")  "PP_ONLY= ",pponly
 	write(unitout,"(A8,L1)") "BSE_WF= ",bsewf	

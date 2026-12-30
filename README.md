@@ -95,7 +95,7 @@ one projection with weights chosen by hand. The warning about Wannier90 models a
 Bands, DOS, Boltzmann and Berry curvature under MPI
 ---------------------------------------------------
 
-`BANDS=`, `DOS=` (with `SPIN_TXT=`, `LORB_TXT=` and `LORBIT=`), `BOLTZ=`, `BERRY=`, `BERRY_BZ=` and `OPT_BZ=` divide their k points between the MPI ranks; rank 0 writes the
+`BANDS=`, `DOS=` (with `SPIN_TXT=`, `LORB_TXT=` and `LORBIT=`), `BOLTZ=`, `BERRY=`, `BERRY_BZ=`, `Z2=` and `OPT_BZ=` divide their k points between the MPI ranks; rank 0 writes the
 files. `EM_TENSOR=` has no loop worth sharing and runs on rank 0. `NTHREADS=` is the number of threads of each
 rank, so keep ranks times `NTHREADS` within the allocated cores, and let each rank use its cores (for example
 `I_MPI_PIN_DOMAIN=omp`).
@@ -492,6 +492,17 @@ vectors with more than one k point (in 3D, averaged over the third one), from th
 Suzuki (J. Phys. Soc. Jpn. 74, 1674 (2005)). It is an integer when the number of occupied bands is the same at every k point
 (otherwise it is not computed) and does not need `BSE_CENTER_FILE`. The last column should be well below 1: if it is not, use a
 denser mesh. It needs the Monkhorst-Pack mesh. In a `NP` model it is the number of one spin; it is zero with time-reversal symmetry.
+
+`Z2= T` (default `F`) computes the Z2 invariant of an insulator with spin-orbit coupling (`SOC` model) and time-reversal
+symmetry, from the flow of the hybrid Wannier centres (Yu et al., PRB 84, 075119 (2011); Soluyanov and Vanderbilt, PRB 83, 235401
+(2011)). It needs neither inversion symmetry nor `BSE_CENTER_FILE`.
+
+- With two directions with more than one k point (`NGZ= 1` for a layer): one invariant, 1 for a topological insulator. With three:
+  the six planes k_i = 0 and 1/2, and the strong and weak indices.
+- `NGX/NGY/NGZ` are only the starting mesh: it is doubled until the centres can be followed and two meshes agree.
+- `z2.dat` has the invariants; `z2_wcc.dat` the centres of each line of k points, to plot the flow.
+- Nothing is computed when the number of occupied bands changes with k, or when the Kramers pairs are split by more than
+  0.02 eV (no time-reversal symmetry); `SPIN_EXC=` must be zero.
 
 Anisotropic 3D screening for the BSE
 -----------------------------------
@@ -1686,6 +1697,7 @@ coefficient, electronic thermal conductivity, power factor and ZT with `KappaL_X
 used in ZT, is the one at zero electric field (without the subtraction of `T sigma S^2`).
 
 `make test-berry` (numpy) does the same for `BERRY= T` and `BERRY_BZ= T` with a position matrix, and for the Chern number.
+`make test-z2` compares `Z2= T` with the parity criterion of Fu and Kane in 2D and 3D models.
 
 Tight-binding file layout (`DFT=S`)
 -----------------------------------

@@ -431,6 +431,17 @@ program main
 	end if
 
 
+	if (z2calc) then
+
+	 call z2tool(nthreads,dft,outputfolder,params,ngrid,nocpf,fermishift,exc,mag)
+
+	 if (Node == 0) then
+	  write(2077,*) "Z2 invariant finished"
+	  call flush(2077)
+	 end if
+
+	end if
+
 	if (berrybz) then
 
 	 call berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,fermishift,meshgen,exc,mag,bsecenterfile)

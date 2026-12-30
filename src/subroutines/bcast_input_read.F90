@@ -149,6 +149,7 @@ call MPI_BCAST(spec,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 
 call MPI_BCAST(berryk,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(berrybz,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
+call MPI_BCAST(z2calc,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 
 call MPI_BCAST(pponly,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
 call MPI_BCAST(bsewf,1,MPI_LOGICAL,root,MPI_COMM_WORLD,ierr)
