@@ -206,7 +206,7 @@ contains
 		end if
 	end subroutine
 
-	subroutine sewing(s,b,ig,k,kp,d,err,sk,uc,test)
+	subroutine sewing(s,b,ig,k,kp,d,err,sk,uc,test,sv)
 		! D = c(kp)^+ S(kp) U_g c(k) on the band window. The valence and
 		! conduction blocks are kept apart, as on transitions.
 		type(sym_state),intent(in) :: s
@@ -216,10 +216,15 @@ contains
 		real(8),intent(inout) :: err
 		complex,intent(out) :: sk(w90basis,w90basis)
 		complex(8),intent(out) :: uc(w90basis,b%nb),test(b%nb,b%nb)
+		complex,intent(in),optional :: sv(w90basis,b%nb) ! S(kp) c(kp), when the caller has it
 		integer :: j
-		call overlap(w90basis,nvec,rvec,ovp,b%k(kp,1),b%k(kp,2),b%k(kp,3),sk)
 		call transform_states(s,b,ig,k,uc)
-		d=matmul(conjg(transpose(b%v(:,:,kp))),matmul(sk,uc))
+		if (present(sv)) then
+			d=matmul(conjg(transpose(sv)),uc)
+		else
+			call overlap(w90basis,nvec,rvec,ovp,b%k(kp,1),b%k(kp,2),b%k(kp,3),sk)
+			d=matmul(conjg(transpose(b%v(:,:,kp))),matmul(sk,uc))
+		end if
 		if (.not.all(ieee_is_finite(abs(d)))) call sym_fail('C8: nonfinite sewing matrix')
 		d(:nv,nv+1:)=0
 		d(nv+1:,:nv)=0
@@ -269,13 +274,18 @@ contains
 		if (any(b%occ==0)) call sym_fail('C5: incomplete spatial star')
 	end subroutine
 
-	subroutine optical(b,rmn,dip)
+	subroutine optical(b,rmn,dip,node,nodes)
+		! every rank does its share of the k points; the result is on rank 0
+		integer,intent(in) :: node,nodes
 		type(bands),intent(in) :: b
 		type(rmn_data),intent(in) :: rmn
 		complex(8),allocatable,intent(out) :: dip(:,:,:)
 		real,allocatable :: dmat(:,:,:,:)
 		complex :: vert(nc,nv,3)
-		integer :: i,j
+		integer :: i,j,first,last
+#ifdef MPI
+		integer :: ierr
+#endif
 		logical :: ok
 		character(512) :: msg
 		if (rmn%nrpts>0) then
@@ -284,9 +294,11 @@ contains
 			if (.not.ok) call sym_fail('C9: '//msg)
 		end if
 		allocate(dip(b%nt,3,b%nk))
+		dip=0
+		call ipa_kblock(nodes,node,b%nk,first,last)
 		! Each k has its own vertex, evaluated in the gauge of the filled states.
 		!$omp parallel do default(shared) private(i,j,vert) schedule(static) num_threads(min(nthreads,b%nk))
-		do i=1,b%nk
+		do i=first,last
 			call optsp_s_kall(nv,nc,b%e(:nv,i),b%e(nv+1:,i),scs,efermi,fermishift,b%v(:,:nv,i),b%v(:,nv+1:,i), &
 				b%k(i,1),b%k(i,2),b%k(i,3),sme,w90basis,nvec,rvec,hopmatrices,ihopmatrices,ovp,sym_centres, &
 				vert(:,:,1),vert(:,:,2),vert(:,:,3))
@@ -297,6 +309,17 @@ contains
 			end do
 		end do
 		!$omp end parallel do
+#ifdef MPI
+		if (nodes>1) then
+			if (node==0) then
+				call MPI_Reduce(MPI_IN_PLACE,dip,size(dip),MPI_DOUBLE_COMPLEX,MPI_SUM,0,MPI_COMM_WORLD,ierr)
+			else
+				call MPI_Reduce(dip,dip,size(dip),MPI_DOUBLE_COMPLEX,MPI_SUM,0,MPI_COMM_WORLD,ierr)
+				deallocate(dip)
+				return
+			end if
+		end if
+#endif
 		if (.not.all(ieee_is_finite(abs(dip)))) call sym_fail('C9: nonfinite optical vertex')
 	end subroutine
 

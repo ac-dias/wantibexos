@@ -73,8 +73,8 @@ program test_sym_ipa
 		ref%v(:,:,k)=transpose(v(i-nv+1:i+nc,:))
 	end do
 	ref%egap=minval(ref%e(nv+1,:)-ref%e(nv,:))
-	call optical(b,rmn,dip)
-	call optical(ref,rmn,direct)
+	call optical(b,rmn,dip,0,1)
+	call optical(ref,rmn,direct,0,1)
 	err=0
 	err(1)=maxval(abs(b%e-ref%e))
 	err(2)=abs(b%egap-ref%egap)

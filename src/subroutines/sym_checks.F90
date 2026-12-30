@@ -175,6 +175,7 @@ contains
 		logical :: take(s%ir%nirr)
 		real(8) :: wgt(s%ir%nirr),weight,outside
 		complex(8),allocatable :: uc(:,:),test(:,:)
+		complex,allocatable :: sv(:,:,:),sk(:,:)
 		nk=b%nk
 		nt=b%nt
 		full=bse_sym_check=='FULL'
@@ -189,8 +190,8 @@ contains
 		absmax=0
 		trres=0
 		cw=0
+		if (.not.standalone) call optical(b,rmn,dip,node,nodes)
 		if (.not.standalone.and.node==0) then
-			call optical(b,rmn,dip)
 			call kernel_setup(s,b,ff,pairs)
 			allocate(left(nt,nt),right(nt,nt),h(nt,nt),hg(nt,nt),od(nt,3))
 			! Only FULL caches the entire matrix. Keep both triangles to test the actual kernel.
@@ -201,6 +202,15 @@ contains
 				end do
 			end if
 		end if
+		! S(k) c(k), once for all the operations
+		allocate(sv(w90basis,b%nb,nk),sk(w90basis,w90basis))
+		!$omp parallel do private(k,sk) num_threads(min(nthreads,nk))
+		do k=1,nk
+			call overlap(w90basis,nvec,rvec,ovp,b%k(k,1),b%k(k,2),b%k(k,3),sk)
+			sv(:,:,k)=matmul(sk,b%v(:,:,k))
+		end do
+		!$omp end parallel do
+		deallocate(sk)
 		do ig=s%n,merge(0,1,s%tr.and..not.standalone),-1
 			if (ig==0) then
 				idx=s%partner
@@ -211,9 +221,11 @@ contains
 			owner=mod(ig,nodes)
 			if (node==owner) then
 				err=0
+				!$omp parallel do private(k,uc,test) reduction(max:err) num_threads(min(nthreads,nk))
 				do k=1,nk
-					call sewing(s,b,ig,k,idx(k),d(:,:,k),err,view%sk,uc,test)
+					call sewing(s,b,ig,k,idx(k),d(:,:,k),err,view%sk,uc,test,sv(:,:,idx(k)))
 				end do
+				!$omp end parallel do
 			end if
 #ifdef MPI
 			if (owner/=0) then
@@ -279,6 +291,7 @@ contains
 				end if
 			end do
 		end do
+		deallocate(sv)
 		if (node==0.and..not.standalone) then
 			if (fk_active) call fk_free()
 			fk_active=.false.
