@@ -1462,6 +1462,24 @@ little-endian stream in single precision, for `access='stream'`) is described in
   their radii; the plot supercell should reach that far. The script prints the norm of each function
   within its radius and how far `F(R; 0)` is from the identity: check both.
 
+`utils/ff_gpu.py` computes the same files on NVIDIA GPUs (PyTorch). Its first argument is the converter of
+`wtb_interfaces` the files come from; the options that follow are those of that converter:
+
+```
+python3 utils/ff_gpu.py siesta2wtb-hsx RUN.HSX --formfactor --mesh 24 24 1 --ff-only
+python3 utils/ff_gpu.py wannier2wtb SEEDNAME --ff-only --mesh 37 37 1 --ff-load --yes
+python3 utils/ff_gpu.py openmx2wtb --help
+```
+
+It takes the converters that integrate on a real-space grid: `abacus2wtb`, `cp2k2wtb`, `gpaw2wtb`,
+`honpas2wtb-hsx`, `openmx2wtb`, `paoflow2wtb`, `pyscf2wtb` (only `--ff-method grid`), `siesta2wtb`,
+`siesta2wtb-hsx`, `wannier2wtb` (`--ff-unk` or `--ff-load`) and `yaehmop2wtb`, for chains, layers and bulk.
+`gaussian2wtb` and the others use quadratures or analytic integrals and run on the CPU only. The converter and
+PyTorch may be in different Python environments: `FF_GPU_PYTHON=/path/to/python` names the one with PyTorch.
+`FF_GPUS=0,1` chooses the cards. Each finished lattice vector is kept in `ff_parts_*/`, so a run that stops continues
+when it is started again; delete the folder at the end. `python3 tests/test_ff_gpu.py` compares it with the CPU
+integrals on random functions.
+
 The optical BSE (`BSE= T`, Q=0, at zero and finite temperature) uses them with
 
 ```
