@@ -1673,6 +1673,10 @@ the scissor of `PARAMS_FILE=` and against a Hamiltonian that already has the cor
 effective masses (`EF_MASS_ALGO= an` and `num`) against an independent calculation, for generated models without spin, spin
 polarized and with spin-orbit coupling, in the `DFT=S` and `DFT=W` layouts.
 
+`make test-transport` (numpy) does the same for `BOLTZ= T`: transport distribution function, conductivity, Seebeck
+coefficient, electronic thermal conductivity, power factor and ZT with `KappaL_X/Y/Z=`. The thermal conductivity written, and
+used in ZT, is the one at zero electric field (without the subtraction of `T sigma S^2`).
+
 Tight-binding file layout (`DFT=S`)
 -----------------------------------
 

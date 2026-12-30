@@ -366,6 +366,11 @@ test-gw-cor: $(MAIN_EXEC)
 test-electronic: $(MAIN_EXEC)
 	$(PYTHON) tests/test_electronic_app.py $(MAIN_EXEC)
 
+# values of the Boltzmann transport against numpy
+.PHONY: test-transport
+test-transport: $(MAIN_EXEC)
+	$(PYTHON) tests/test_transport_app.py $(MAIN_EXEC)
+
 .PHONY: test-symmetry test-sym-models test-sym-full test-bse-sym
 test-sym-models:
 	$(PYTHON) tests/test_sym_models.py
