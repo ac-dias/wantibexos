@@ -1666,6 +1666,9 @@ consistency; it does not replace material-specific convergence tests.
 coupling in the `DFT=S` and `DFT=W` layouts), and requires identical output files, also with the GW correction and
 with the spectra made later with `PP_ONLY= T`. One process and one thread; MPI is not covered.
 
+`make test-gw-cor` (numpy) checks the values of the BSE and of its q path with `GW_COR= T`, at `TEMP=` 0, 80 and 3000, against
+the scissor of `PARAMS_FILE=` and against a Hamiltonian that already has the correction of each band. `--mpiexec` adds 2 ranks.
+
 Tight-binding file layout (`DFT=S`)
 -----------------------------------
 

@@ -356,6 +356,11 @@ test-plot-exciton: $(MAIN_EXEC) test-excwf
 test-isolation: $(MAIN_EXEC)
 	$(PYTHON) tests/test_isolation_app.py $(MAIN_EXEC)
 
+# values of the BSE with GW_COR= T, also at finite temperature (numpy)
+.PHONY: test-gw-cor
+test-gw-cor: $(MAIN_EXEC)
+	$(PYTHON) tests/test_gw_cor_app.py $(MAIN_EXEC)
+
 .PHONY: test-symmetry test-sym-models test-sym-full test-bse-sym
 test-sym-models:
 	$(PYTHON) tests/test_sym_models.py
