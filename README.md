@@ -103,6 +103,9 @@ rank, so keep ranks times `NTHREADS` within the allocated cores, and let each ra
 G0W0 (`GW_MESH= T`): memory and MPI
 -----------------------------------
 
+`GW_MESH= T` also adds the average correction of each band to the energies of the bands, DOS, transport, IPA and BSE tools
+of the same run. To use the correction of an earlier run, `GW_COR= T` reads its `gw_qp_energy_cor_avg.dat` from `OUTPUT=`.
+
 The k points are divided between the MPI ranks (rank 0 reads the Hamiltonian and writes). `G0W0_ALGO=` chooses
 how many of the squared overlaps between the states of the k mesh are kept in memory; the results are the same:
 
@@ -1658,6 +1661,10 @@ model: Fermi-reference and scissor invariance, separation of `SIGMA` from
 transmittance, reflectance and absorptance at `NI` and `NS` other than 1. It keeps each run
 in a fresh temporary directory for inspection. This checks implementation
 consistency; it does not replace material-specific convergence tests.
+
+`make test-isolation` runs every tool alone and then all of them in one run, on generated models (no spin, and spin-orbit
+coupling in the `DFT=S` and `DFT=W` layouts), and requires identical output files, also with the GW correction and
+with the spectra made later with `PP_ONLY= T`. One process and one thread; MPI is not covered.
 
 Tight-binding file layout (`DFT=S`)
 -----------------------------------

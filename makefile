@@ -351,6 +351,11 @@ export PYTHONPATH := $(abspath $(WTB_INTERFACES))/source:$(PYTHONPATH)
 test-plot-exciton: $(MAIN_EXEC) test-excwf
 	$(PYTHON) tests/test_plot_exciton.py $(MAIN_EXEC)
 
+# every tool alone against all of them in one run
+.PHONY: test-isolation
+test-isolation: $(MAIN_EXEC)
+	$(PYTHON) tests/test_isolation_app.py $(MAIN_EXEC)
+
 .PHONY: test-symmetry test-sym-models test-sym-full test-bse-sym
 test-sym-models:
 	$(PYTHON) tests/test_sym_models.py
