@@ -36,10 +36,6 @@ module bz2d_mod
 
   public :: rec_lattice, count_kpts_2dbz, gen_kpts_2dbz
 
-  ! numero de "camadas" de vizinhos G = m1*b1 + m2*b2 (|m1|,|m2| <= nshell)
-  ! usados para construir a celula de Wigner-Seitz
-  integer, parameter :: nshell = 2
-
   ! numero maximo de copias equivalentes de um ponto na borda da ZB
   integer, parameter :: maximg = 8
 
@@ -186,10 +182,16 @@ contains
     real, dimension(2,maximg), intent(out) :: kimg
 
     real, dimension(2) :: g, d
-    real    :: dmin, d2, tol
-    integer :: m1, m2
+    real    :: dmin, d2, tol, n1, n2
+    integer :: m1, m2, nshell
 
     tol = tol_bz * (dot_product(b1,b1) + dot_product(b2,b2))
+
+    ! vizinhos G = m1*b1 + m2*b2 (|m1|,|m2| <= nshell) que bastam para qualquer rede, mesmo com b1 e b2 quase paralelos:
+    ! a imagem d na ZB tem |d| <= (|b1|+|b2|)/2, e a componente dela em b1 ou b2 e no maximo |d| max(|b1|,|b2|)/|b1 x b2|
+    n1 = sqrt(dot_product(b1, b1))
+    n2 = sqrt(dot_product(b2, b2))
+    nshell = 1 + ceiling(max(n1, n2) * 0.5*(n1 + n2) / abs(b1(1)*b2(2) - b1(2)*b2(1)))
 
     ! 1) menor distancia de k a um ponto G da rede reciproca
     dmin = huge(1.0)

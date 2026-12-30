@@ -5,11 +5,12 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 
 	use omp_lib
 	use mpi_kdist
+	use bz2d_mod
 	use hamiltonian_input_variables
 	use berry_position
 
 	use basis_set_subs, only: basis_t, basis_set_read
-	use input_variables, only: basisset
+	use input_variables, only: basisset, rk
 	implicit none
 
 	type(basis_t) :: basis
@@ -58,6 +59,7 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 	!character(len=70) :: diein    !ambiente dieletrico
 	character(len=70) :: outputfolder    !pasta saida
 	character(len=70) :: meshgen	
+	real,dimension(3,3) :: blat
 	real,dimension(3) :: mag
 	character(len=1) :: dft
 	character(len=70) :: bsecenterfile
@@ -122,23 +124,16 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 	
 	select case (meshgen)
 	
-	case ("2DHEX")
-	
-	call gridgen2dhexcount(ngrid(1),ngrid(2),rlat(1,1),ngkpt)
-	
+	case ("2DBZ")
+
+	! the first Brillouin zone of the 2D lattice, with the points of its border repeated; the density is RK=
+	call rec_lattice(rlat,blat)
+	call count_kpts_2dbz(blat,rk,ngkpt)
+
 	allocate(kpts(ngkpt,3))
-	
-	call gridgen2dhex(ngrid(1),ngrid(2),rlat(1,1),ngkpt,kpts)
-	
-	
-	case ("2DRET")
-	
-	ngkpt = ngrid(1)*ngrid(2)
-	
-	allocate(kpts(ngkpt,3))
-	
-	call gridgen2dret(ngrid(1),ngrid(2),rlat(1,1),rlat(2,2),kpts)
-	
+
+	call gen_kpts_2dbz(blat,rk,ngkpt,kpts)
+
 	case default
 
 	ngkpt = ngrid(1)*ngrid(2)*ngrid(3)
@@ -221,7 +216,8 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 	!termino definicao kpath
 
 	call kdist_sum_i(nocpk,ngkpt)
-	if (meshgen .ne. "2DHEX" .and. meshgen .ne. "2DRET") then
+	! the mesh of 2DBZ repeats the points of the border
+	if (meshgen .ne. "2DBZ") then
 		if (minval(nocpk) .eq. maxval(nocpk) .and. nocpk(1) .gt. 0) then
 			allocate(occ(w90basis,nocpk(1),ngkpt))
 			occ = 0.0

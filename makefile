@@ -123,6 +123,7 @@ $(BUILD_DIR)/subroutines/bse_hamiltonian_io.o $(BUILD_DIR)/subprograms/bse_solve
     $(BUILD_DIR)/subprograms/bse_solver-tool-diel-temp.o $(BUILD_DIR)/subprograms/bse_kpath-tool.o \
     $(BUILD_DIR)/subprograms/bse_kpath-tool-temp.o: $(BUILD_DIR)/subroutines/bse_run_record.o
 $(BUILD_DIR)/subroutines/mhkpack_subs.o: $(BUILD_DIR)/subroutines/mpi_kdist.o
+$(BUILD_DIR)/subprograms/berry_curvature_bz-tool.o $(BUILD_DIR)/subprograms/sp_opt_bz-tool.o: $(BUILD_DIR)/subroutines/2d_bz_subs.o
 $(BUILD_DIR)/subroutines/coulomb_pot.o: $(BUILD_DIR)/subroutines/dielectric_models.o
 # every subprogram that reads the Hamiltonian reads the basis set
 $(BUILD_DIR)/subroutines/berry_curvature_subs.o $(BUILD_DIR)/subroutines/L_orb_txt_subs.o $(BUILD_DIR)/subroutines/lorbit_subs.o $(SUBPROGRAM_OBJS): \
@@ -382,6 +383,11 @@ test-berry: $(MAIN_EXEC)
 .PHONY: test-z2
 test-z2: $(MAIN_EXEC)
 	$(PYTHON) tests/test_z2_app.py $(MAIN_EXEC)
+
+# KMESH_GEN= 2DBZ on every kind of 2D lattice
+.PHONY: test-2dbz
+test-2dbz: $(MAIN_EXEC)
+	$(PYTHON) tests/test_2dbz_app.py $(MAIN_EXEC)
 
 .PHONY: test-symmetry test-sym-models test-sym-full test-bse-sym
 test-sym-models:

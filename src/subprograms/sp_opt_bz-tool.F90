@@ -9,7 +9,8 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	use omp_lib
 	use hamiltonian_input_variables
 	use mpi_kdist
-	use input_variables, only: basisset, bsecenterfile
+	use bz2d_mod
+	use input_variables, only: basisset, rk, bsecenterfile
 	use basis_set_subs, only: basis_t, basis_set_read
 	use bse_q_optics, only: rmn_data, rmn_center_setup, rmn_destroy, rmn_degeneracy, rmn_dfts_dipoles, &
 		rmn_apply_q0_optical_correction
@@ -75,6 +76,7 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	!character(len=70) :: diein    !ambiente dieletrico
 	character(len=70) :: outputfolder    !pasta saida
 	character(len=70) :: meshgen	
+	real,dimension(3,3) :: blat
 	character(len=1) :: dft
 	real,dimension(3) :: mag
 
@@ -149,23 +151,16 @@ subroutine spoptpolbz(nthreads,dft,outputfolder,ngrid,nc,nv, &
 
 	select case (meshgen)
 	
-	case ("2DHEX")
-	
-	 call gridgen2dhexcount(ngrid(1),ngrid(2),rlat(1,1),ngkpt)
-	
-	 allocate(kpt(ngkpt,3))
-	
-	 call gridgen2dhex(ngrid(1),ngrid(2),rlat(1,1),ngkpt,kpt)
-	
-	
-	case ("2DRET")
-	
-	 ngkpt = ngrid(1)*ngrid(2)
-	
-	 allocate(kpt(ngkpt,3))
-	
-	 call gridgen2dret(ngrid(1),ngrid(2),rlat(1,1),rlat(2,2),kpt)
-	
+	case ("2DBZ")
+
+	! the first Brillouin zone of the 2D lattice, with the points of its border repeated; the density is RK=
+	call rec_lattice(rlat,blat)
+	call count_kpts_2dbz(blat,rk,ngkpt)
+
+	allocate(kpt(ngkpt,3))
+
+	call gen_kpts_2dbz(blat,rk,ngkpt,kpt)
+
 	case default
 
 	 ngkpt = ngrid(1)*ngrid(2)*ngrid(3)

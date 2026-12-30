@@ -22,6 +22,7 @@ program main
 	integer,dimension(8) :: values,values2
 
 	real,dimension(3,3) :: rlatv
+	character(len=160) :: kmesh_message
 	real :: flag
 	character(len=70) ::cflag
 	type(basis_t) :: basis
@@ -119,6 +120,27 @@ program main
 #ifdef MPI
     call MPI_BCAST(rlatv, 9, MPI_REAL, 0, MPI_COMM_WORLD, MPIError)
 #endif
+
+! KMESH_GEN=, the k points of BERRY_BZ= and OPT_BZ=: MKH, or 2DBZ (bz2d_mod) with the density RK=; every rank stops
+    kmesh_message = ''
+    if (meshgen .eq. "2DHEX" .or. meshgen .eq. "2DRET") then
+	kmesh_message = 'KMESH_GEN= '//trim(meshgen)//' no longer exists: use KMESH_GEN= 2DBZ, for any 2D lattice, with the density RK='
+    else if (meshgen .ne. "MKH" .and. meshgen .ne. "2DBZ") then
+	kmesh_message = 'KMESH_GEN= '//trim(meshgen)//' is unknown: use MKH or 2DBZ'
+    else if (meshgen .eq. "2DBZ" .and. (berrybz .or. sppolbz)) then
+	if (rk .le. 0.0) then
+	 kmesh_message = 'KMESH_GEN= 2DBZ needs the density of k points RK= (larger than zero) in the input'
+	else if (any(abs(rlatv(1:2,3)) .gt. 1.0e-4) .or. any(abs(rlatv(3,1:2)) .gt. 1.0e-4)) then
+	 kmesh_message = 'KMESH_GEN= 2DBZ needs a layer in the xy plane: a1 and a2 in the plane, a3 along z'
+	end if
+    end if
+    if (len_trim(kmesh_message) .gt. 0) then
+	if (Node == 0) write(*,*) trim(kmesh_message)
+#ifdef MPI
+	call MPI_Finalize(MPIError)
+#endif
+	stop 'KMESH_GEN='
+    end if
 
 	if (meshtype .eq. "RK3D") then
 
@@ -430,6 +452,11 @@ program main
 	 end if
 	end if
 
+
+	if (Node == 0 .and. gwcor_on .and. (berryk .or. berrybz .or. z2calc)) then
+	 write(2077,'(A)') " WARNING: the G0W0 correction does not enter the Berry curvature, the Chern number and the Z2 invariant"
+	 call flush(2077)
+	end if
 
 	if (z2calc) then
 

@@ -491,7 +491,13 @@ does not use the scissor either.
 vectors with more than one k point (in 3D, averaged over the third one), from the link variables of Fukui, Hatsugai and
 Suzuki (J. Phys. Soc. Jpn. 74, 1674 (2005)). It is an integer when the number of occupied bands is the same at every k point
 (otherwise it is not computed) and does not need `BSE_CENTER_FILE`. The last column should be well below 1: if it is not, use a
-denser mesh. It needs the Monkhorst-Pack mesh. In a `NP` model it is the number of one spin; it is zero with time-reversal symmetry.
+denser mesh. It is written only with the Monkhorst-Pack mesh (`KMESH_GEN= MKH`). In a `NP` model it is the number of one spin; it is zero with time-reversal symmetry.
+
+`KMESH_GEN=` chooses the k points of `BERRY_BZ=` and `OPT_BZ=`: `MKH` (default), the Monkhorst-Pack mesh of `NGX/NGY/NGZ`, or
+`2DBZ`, for maps of the first Brillouin zone of any 2D lattice. `2DBZ` needs `RK=`, the density of k points (N_i = RK |b_i|/2pi, as in
+`MESH_TYPE= RK2D`); it does not use `NGX/NGY/NGZ` nor `SHIFT_*`, and repeats the equivalent points of the border (a K point
+appears three times), so its values must not be summed over the zone. The layer must be in the xy plane, with a3 along z. It replaces
+`2DHEX` and `2DRET`, which no longer exist.
 
 `Z2= T` (default `F`) computes the Z2 invariant of an insulator with spin-orbit coupling (`SOC` model) and time-reversal
 symmetry, from the flow of the hybrid Wannier centres (Yu et al., PRB 84, 075119 (2011); Soluyanov and Vanderbilt, PRB 83, 235401
@@ -503,6 +509,9 @@ symmetry, from the flow of the hybrid Wannier centres (Yu et al., PRB 84, 075119
 - `z2.dat` has the invariants; `z2_wcc.dat` the centres of each line of k points, to plot the flow.
 - Nothing is computed when the number of occupied bands changes with k, or when the Kramers pairs are split by more than
   0.02 eV (no time-reversal symmetry); `SPIN_EXC=` must be zero.
+
+The Berry curvature, the Chern number and the Z2 invariant do not use the G0W0 correction (`GW_MESH=`, `GW_COR=`), and `log.dat` says
+so: it is one energy per band, which does not change the eigenvectors. If the bands overlap in DFT, fix the occupied ones with `NOCPF=`.
 
 Anisotropic 3D screening for the BSE
 -----------------------------------
@@ -1698,6 +1707,7 @@ used in ZT, is the one at zero electric field (without the subtraction of `T sig
 
 `make test-berry` (numpy) does the same for `BERRY= T` and `BERRY_BZ= T` with a position matrix, and for the Chern number.
 `make test-z2` compares `Z2= T` with the parity criterion of Fu and Kane in 2D and 3D models.
+`make test-2dbz` checks the points of `KMESH_GEN= 2DBZ` on square, rectangular, hexagonal, centered and oblique lattices.
 
 Tight-binding file layout (`DFT=S`)
 -----------------------------------
