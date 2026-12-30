@@ -4,6 +4,7 @@
   plot_exciton.py k out/exc_den_1.dat
   plot_exciton.py k out/exciton.bin --state 2 --fold --log
   plot_exciton.py sites out/exciton.bin --hole-orbital 1
+  plot_exciton.py real out/exciton.bin --orbitals siesta-NP_orb.npz --hole 0 0 10.6
   plot_exciton.py real out/exciton.bin --siesta graphene.fdf --hole 0 0 10.6
   plot_exciton.py real out/exciton.bin --wannier seed --hole 0 0 0 --size 20 20 6
 
@@ -140,7 +141,9 @@ def real_grid(ex, args):
     for dim, width, count in zip(order, size, grid):
         j = 'xyz'.index(dim)
         axes[j] = center[j] + np.linspace(-width/2, width/2, count)
-    if args.siesta:
+    if args.orbitals:
+        ex, groups, ns = wf.orbital_basis(ex, args.orbitals)
+    elif args.siesta:
         groups, ns = wf.siesta_basis(ex, args.siesta)
     else:
         groups, ns = wf.wannier_basis(ex, args.wannier)
@@ -149,7 +152,7 @@ def real_grid(ex, args):
     if ns > 1 and not args.spins and args.component != 'density':
         raise ValueError('select --spins H E to plot a single complex spin channel')
     valence = wf.hole_bloch(ex, groups, ns, hole)
-    coeff = wf.electron_coefficients(ex, valence, ns)
+    coeff = wf.electron_coefficients(ex, valence)
     shape = tuple(map(len, axes))
     psi = np.empty((int(np.prod(shape)), ns, ns), complex)
     for start in range(0, len(psi), 16384):
@@ -309,6 +312,8 @@ def main():
     sites.set_defaults(component='density')
     real = modes.add_parser('real', parents=[common], help='continuous fixed-hole wavefunction')
     basis = real.add_mutually_exclusive_group(required=True)
+    basis.add_argument('--orbitals', type=Path, help='orbital file of the wtb_interfaces converters '
+                       '(*_orb.npz of --orbitals, or *_wf.bin of wannier2wtb.py --ff-save)')
     basis.add_argument('--siesta', type=Path, help='FDF with numerical ion files alongside')
     basis.add_argument('--wannier', type=Path, help='Wannier90 seed path without extension')
     real.add_argument('--hole', type=float, required=True, nargs=3, metavar=('X', 'Y', 'Z'), help='hole in angstroms')

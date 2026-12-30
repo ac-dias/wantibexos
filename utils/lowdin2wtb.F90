@@ -1071,6 +1071,9 @@ contains
       '  tb                 the DFT= "S" tight-binding file (text or binary, as the interfaces write it)', &
       '', &
       'options:', &
+      '  --orbitals ORB_NPZ orbitals of the basis in real space (*_orb.npz of the interface): also write', &
+      '                     <prefix>-<TYPE>_orb.npz, the same with the Loewdin expansion (plot_exciton.py)', &
+      '  --orbitals-only    write only the file of --orbitals', &
       '  -h, --help         show this help message and exit', &
       '  --basis FILE       its basis_set file [basis_set-<TYPE> next to the tight-binding file (TYPE in upper', &
       '                     or lower case)]', &
@@ -1092,8 +1095,211 @@ contains
 end module lw
 
 ! ====================================================================================================================
+! The .npz of numpy (a zip of .npy arrays, stored without compression) as far as --orbitals needs it.
+module npz
+  use, intrinsic :: iso_fortran_env, only: int8, int16, int32, int64, real64
+  use, intrinsic :: iso_c_binding, only: c_ptr, c_f_pointer
+  use lw, only: die, itoa
+  implicit none
+  integer, parameter :: MAXE = 64
+  type npz_t
+    integer(int8), allocatable :: raw(:)
+    integer :: n = 0
+    character(len=32) :: name(MAXE)
+    integer :: first(MAXE), size(MAXE), crc(MAXE)          ! bytes of each .npy in raw, their CRC-32
+  end type
+  type npz_out_t                                           ! file being written: the entries of the directory
+    integer :: u, n = 0
+    character(len=32) :: name(MAXE)
+    integer :: offset(MAXE), size(MAXE), crc(MAXE)
+  end type
+  integer(int32), save :: table(0:255)
+  logical, save :: have_table = .false.
+
+contains
+
+  integer function u16(b, i)
+    integer(int8), intent(in) :: b(:)
+    integer, intent(in) :: i
+    u16 = iand(int(b(i)), 255) + 256 * iand(int(b(i + 1)), 255)
+  end function
+
+  integer function i32(b, i)
+    integer(int8), intent(in) :: b(:)
+    integer, intent(in) :: i
+    i32 = ior(u16(b, i), ishft(u16(b, i + 2), 16))
+  end function
+
+  subroutine npz_read(path, z)
+    character(*), intent(in) :: path
+    type(npz_t), intent(out) :: z
+    integer :: u, ios, e, i, k, c, loc, nl
+    integer(int64) :: nb
+    open (newunit=u, file=path, access='stream', form='unformatted', status='old', action='read', iostat=ios)
+    if (ios /= 0) call die('cannot open '//path)
+    inquire (unit=u, size=nb)
+    if (nb < 22 .or. nb > 2000000000_int64) call die(path//' is not an orbital file (*_orb.npz)')
+    allocate (z%raw(nb))
+    read (u) z%raw
+    close (u)
+    e = 0
+    do i = int(nb) - 21, max(1, int(nb) - 66000), -1       ! end of the central directory
+      if (i32(z%raw, i) == int(z'06054b50')) then
+        e = i
+        exit
+      end if
+    end do
+    if (e == 0) call die(path//' is not an orbital file (*_orb.npz)')
+    z%n = u16(z%raw, e + 10)
+    if (z%n > MAXE - 4) call die(path//': too many arrays')
+    c = i32(z%raw, e + 16) + 1
+    do k = 1, z%n
+      if (c < 1 .or. c + 46 > nb) call die(path//' is damaged')
+      if (i32(z%raw, c) /= int(z'02014b50')) call die(path//' is damaged')
+      if (u16(z%raw, c + 10) /= 0) call die(path//' is compressed: write it again with the present version of the '// &
+        'interface (--orbitals), or use lowdin2wtb.py')
+      z%crc(k) = i32(z%raw, c + 16)
+      z%size(k) = i32(z%raw, c + 20)
+      nl = u16(z%raw, c + 28)
+      z%name(k) = ' '
+      do i = 1, min(nl, 32)
+        z%name(k)(i:i) = achar(iand(int(z%raw(c + 45 + i)), 255))
+      end do
+      loc = i32(z%raw, c + 42) + 1
+      if (loc < 1 .or. loc + 30 > nb) call die(path//' is damaged')
+      z%first(k) = loc + 30 + u16(z%raw, loc + 26) + u16(z%raw, loc + 28)
+      if (z%size(k) < 12 .or. int(z%first(k), int64) + z%size(k) - 1 > nb) call die(path//' is damaged')
+      c = c + 46 + nl + u16(z%raw, c + 30) + u16(z%raw, c + 32)
+    end do
+  end subroutine
+
+  integer function npz_find(z, name)                       ! 0: not in the file
+    type(npz_t), intent(in) :: z
+    character(*), intent(in) :: name
+    do npz_find = z%n, 1, -1
+      if (z%name(npz_find) == name//'.npy') return
+    end do
+  end function
+
+  subroutine npz_data(z, name, descr, first, nbytes)
+    ! where the data of an array begin and how many bytes they are; descr: the type it must have (kind: '<U')
+    type(npz_t), intent(in) :: z
+    character(*), intent(in) :: name, descr
+    integer, intent(out) :: first, nbytes
+    character(len=:), allocatable :: h
+    integer :: k, i, nh
+    k = npz_find(z, name)
+    if (k == 0) call die('the file of --orbitals has no array '//name)
+    nh = u16(z%raw, z%first(k) + 8)
+    if (10 + nh > z%size(k)) call die('the file of --orbitals is damaged')
+    allocate (character(len=nh) :: h)
+    do i = 1, nh
+      h(i:i) = achar(iand(int(z%raw(z%first(k) + 9 + i)), 255))
+    end do
+    if (index(h, "'"//descr) == 0 .or. index(h, "'fortran_order': False") == 0) &
+      call die('unexpected layout of '//name//' in the file of --orbitals')
+    first = z%first(k) + 10 + nh
+    nbytes = z%size(k) - 10 - nh
+  end subroutine
+
+  integer(int32) function crc32(crc0, b)
+    integer(int32), intent(in) :: crc0
+    integer(int8), intent(in) :: b(:)
+    integer(int32) :: c
+    integer(int64) :: i
+    integer :: j, k
+    if (.not. have_table) then
+      do j = 0, 255
+        c = j
+        do k = 1, 8
+          if (btest(c, 0)) then
+            c = ieor(ishft(c, -1), -306674912_int32)          ! EDB88320
+          else
+            c = ishft(c, -1)
+          end if
+        end do
+        table(j) = c
+      end do
+      have_table = .true.
+    end if
+    c = not(crc0)
+    do i = 1, size(b, kind=int64)
+      c = ieor(table(iand(ieor(c, int(b(i), int32)), 255)), ishft(c, -8))
+    end do
+    crc32 = not(c)
+  end function
+
+  subroutine entry_head(o, name, nbytes, crc)
+    type(npz_out_t), intent(inout) :: o
+    character(*), intent(in) :: name                       ! with .npy
+    integer(int64), intent(in) :: nbytes
+    integer(int32), intent(in) :: crc
+    integer(int64) :: pos
+    inquire (unit=o%u, pos=pos)
+    if (pos + nbytes > 2000000000_int64) call die('the file of --orbitals would exceed 2 GB: use lowdin2wtb.py')
+    o%n = o%n + 1
+    o%name(o%n) = name
+    o%offset(o%n) = int(pos - 1)
+    o%size(o%n) = int(nbytes)
+    o%crc(o%n) = crc
+    write (o%u) int(z'04034b50', int32), 20_int16, 0_int16, 0_int16, 0_int16, 33_int16, crc, int(nbytes, int32), &
+      int(nbytes, int32), int(len_trim(name), int16), 0_int16, trim(name)
+  end subroutine
+
+  subroutine npz_copy(o, z)                                ! every array of z as it is
+    type(npz_out_t), intent(inout) :: o
+    type(npz_t), intent(in) :: z
+    integer :: k
+    do k = 1, z%n
+      call entry_head(o, trim(z%name(k)), int(z%size(k), int64), z%crc(k))
+      write (o%u) z%raw(z%first(k):z%first(k) + z%size(k) - 1)
+    end do
+  end subroutine
+
+  subroutine npz_add(o, name, descr, dims, p, nbytes)      ! dims: C order, the last one runs fastest in memory
+    type(npz_out_t), intent(inout) :: o
+    character(*), intent(in) :: name, descr, dims
+    type(c_ptr), intent(in) :: p
+    integer(int64), intent(in) :: nbytes
+    integer(int8), pointer :: b(:)
+    character(len=:), allocatable :: h
+    integer(int8), allocatable :: hb(:)
+    integer :: i, nh
+    h = "{'descr': '"//descr//"', 'fortran_order': False, 'shape': ("//dims//"), }"
+    nh = 64 * ((10 + len(h) + 1 + 63) / 64)                ! the data begin at a multiple of 64
+    h = achar(147)//'NUMPY'//achar(1)//achar(0)//achar(mod(nh - 10, 256))//achar((nh - 10) / 256)//h// &
+      repeat(' ', nh - 11 - len(h))//achar(10)
+    allocate (hb(nh))
+    do i = 1, nh
+      hb(i) = transfer(h(i:i), hb(i))
+    end do
+    call c_f_pointer(p, b, [nbytes])
+    call entry_head(o, name//'.npy', nh + nbytes, crc32(crc32(0_int32, hb), b))
+    write (o%u) hb
+    write (o%u) b
+  end subroutine
+
+  subroutine npz_close(o)
+    type(npz_out_t), intent(inout) :: o
+    integer(int64) :: p0, p1
+    integer :: k
+    inquire (unit=o%u, pos=p0)
+    do k = 1, o%n
+      write (o%u) int(z'02014b50', int32), 20_int16, 20_int16, 0_int16, 0_int16, 0_int16, 33_int16, o%crc(k), &
+        o%size(k), o%size(k), int(len_trim(o%name(k)), int16), 0_int16, 0_int16, 0_int16, 0_int16, 0_int32, &
+        o%offset(k), trim(o%name(k))
+    end do
+    inquire (unit=o%u, pos=p1)
+    write (o%u) int(z'06054b50', int32), 0_int16, 0_int16, int(o%n, int16), int(o%n, int16), int(p1 - p0, int32), &
+      int(p0 - 1, int32), 0_int16
+    close (o%u)
+  end subroutine
+end module npz
+
 program lowdin2wtb
   use lw
+  use npz
+  use, intrinsic :: iso_c_binding, only: c_loc
   implicit none
 
   character(len=1024) :: tbfile, basisfile, rfile, fffile, prefix, outdir, arg, bpath
@@ -1134,6 +1340,12 @@ program lowdin2wtb
   complex(dp), allocatable :: Fq(:, :, :), Fk(:, :, :), Fw(:, :, :), FRq(:, :, :)
   integer(int64) :: slab
   character(len=512) :: out_main, out_r, out_ff
+  character(len=1024) :: orbfile
+  logical :: have_orb, orb_only
+  type(npz_t) :: orb
+  real(dp), allocatable, target :: centres(:, :), atoms(:, :), cent_m(:, :)
+  complex(real32), allocatable, target :: Tout(:, :, :)
+  integer(int32), allocatable, target :: Rout(:, :)
   integer :: jR, iR
 
   ! ------------------------------------------------------------------ arguments
@@ -1148,6 +1360,8 @@ program lowdin2wtb
   have_ff = .false.
   have_mesh = .false.
   ff_only = .false.
+  have_orb = .false.
+  orb_only = .false.
   check_k = 20
   smin_warn = 1.0e-3_dp
   narg = command_argument_count()
@@ -1175,6 +1389,13 @@ program lowdin2wtb
       have_ff = .true.
     case ('--ff-only')
       ff_only = .true.
+    case ('--orbitals')
+      iarg = iarg + 1
+      call need(iarg, narg, '--orbitals')
+      call get_command_argument(iarg, orbfile)
+      have_orb = .true.
+    case ('--orbitals-only')
+      orb_only = .true.
     case ('--mesh')
       do k = 1, 3
         iarg = iarg + 1
@@ -1216,6 +1437,11 @@ program lowdin2wtb
     call die('the tight-binding file is required')
   end if
 
+  if (orb_only) then                            ! only the *_orb.npz is written
+    if (ff_only .or. .not. have_orb) call die('--orbitals-only needs --orbitals ORB_NPZ, without --ff-only')
+    have_ff = .false.
+    check_k = 0
+  end if
   if (ff_only) then                             ! only the *_ff.bin is written
     if (.not. have_ff) call die('--ff-only needs --formfactor FF_BIN')
     have_r = .false.
@@ -1256,6 +1482,26 @@ program lowdin2wtb
   if (.not. file_exists(trim(bpath))) call die('basis_set-'//trim(ctype)//' not found next to '//trim(tbfile)//': give it with --basis')
   call read_basis_set(trim(bpath), bhead, bhas, nrows, btok, bntok, tau)
   if (nrows /= n) call die(trim(bpath)//' has '//itoa(nrows)//' rows for '//itoa(n)//' basis functions')
+
+  if (have_orb) then
+    call npz_read(trim(orbfile), orb)
+    block
+      integer :: b0, nb
+      character(len=8) :: okind
+      if (npz_find(orb, 'T') /= 0) call die(trim(orbfile)//' is already of a Loewdin model: give the file of the interface')
+      call npz_data(orb, 'kind', '<U', b0, nb)
+      okind = ' '
+      do i = 1, min(nb / 4, 8)
+        okind(i:i) = achar(iand(int(orb%raw(b0 + 4 * (i - 1))), 127))
+      end do
+      call npz_data(orb, 'tau', '<f8', b0, nb)
+      allocate (centres(3, n))
+      if (nb == 24 * n) centres = reshape(transfer(orb%raw(b0:b0 + nb - 1), centres, 3 * n), [3, n])
+      if (nb /= 24 * n .or. okind /= ctype) call die(trim(orbfile)//': not the orbitals of the basis of '//trim(tbfile))
+      if (maxval(abs(centres - tau)) > 1.0e-3_dp) call die(trim(orbfile)//': not the orbitals of the basis of '//trim(tbfile))
+      deallocate (centres)
+    end block
+  end if
 
   if (have_ff) then
     open (newunit=uin, file=trim(fffile), access='stream', form='unformatted', status='old', action='read', iostat=ios)
@@ -1307,7 +1553,7 @@ program lowdin2wtb
   block
     character(len=:), allocatable :: d2, b2
     call path_split(trim(bpath), d2, b2)
-    if (.not. ff_only .and. abs_dir(d2) == abs_dir(trim(outdir))) call die('--outdir is the folder of the input basis_set: choose another one')
+    if (.not. (ff_only .or. orb_only) .and. abs_dir(d2) == abs_dir(trim(outdir))) call die('--outdir is the folder of the input basis_set: choose another one')
   end block
   call execute_command_line('mkdir -p "'//trim(outdir)//'"')
   stem = trim(prefix)//'-'//trim(ctype)
@@ -1398,7 +1644,7 @@ program lowdin2wtb
       perm(i) = i
     end do
   end if
-  if (.not. ff_only) then
+  if (.not. (ff_only .or. orb_only)) then
     out_main = trim(outdir)//'/'//stem//'.dat'
     call write_w(trim(out_main), trim(ctype), scissor, fermi, lat, nR, sc%R, HR, perm, n, &
       'lowdin2wtb.f90: Loewdin model of '//src//' ('//itoa(nk(1))//' x '//itoa(nk(2))//' x '//itoa(nk(3))//' mesh)')
@@ -1415,7 +1661,8 @@ program lowdin2wtb
 
   ! ------------------------------------------------------------------ position matrix
   out_r = trim(outdir)//'/'//stem//'_r.dat'
-  if (ff_only) then
+  centres = tau
+  if (ff_only .or. (orb_only .and. .not. have_r)) then
     continue
   else if (have_r) then
     allocate (Xk(n, n, Nkp), Yk(n, n, Nkp), XW(n, n, Nkp), tmp(n, n, Nkp), tmp2(n, n, Nkp), TRs(n, n, nR), &
@@ -1449,14 +1696,17 @@ program lowdin2wtb
     dev = 0.0_dp
     do c = 1, 3
       do m = 1, n
-        dev = max(dev, abs(real(XWR(m, m, i0, c)) - tau(c, m)))
+        centres(c, m) = real(XWR(m, m, i0, c), dp)
+        dev = max(dev, abs(centres(c, m) - tau(c, m)))
       end do
     end do
     write (*, '(a)') '  position matrix: max |X''_ij(R) - X''_ji(-R)*| = '//es(herm, '(es9.2)')// &
       ' A (connection term; zero for an exact Loewdin basis), centres - atoms: max '//es(dev, '(es10.3)')//' A'
-    call write_rdat(trim(out_r), n, nR, sc%R, XWR, perm, &
-      'lowdin2wtb.f90: <m,0|r|n,R> (Angstrom) of the Loewdin basis of '//src)
-    write (*, '(a)') 'wrote '//trim(out_r)//' (exact, from '//trim(rfile)//')'
+    if (.not. orb_only) then
+      call write_rdat(trim(out_r), n, nR, sc%R, XWR, perm, &
+        'lowdin2wtb.f90: <m,0|r|n,R> (Angstrom) of the Loewdin basis of '//src)
+      write (*, '(a)') 'wrote '//trim(out_r)//' (exact, from '//trim(rfile)//')'
+    end if
     deallocate (Xk, Yk, XW, tmp, tmp2, TRs, XWR, XRin)
   else
     block
@@ -1472,6 +1722,39 @@ program lowdin2wtb
         'lowdin2wtb.f90: centres only (atomic positions of '//bbase_of(trim(bpath))//')')
     end block
     write (*, '(a)') 'wrote '//trim(out_r)//' (only the centres, the atomic positions; give --rmatrix for the exact matrix)'
+  end if
+
+  ! ------------------------------------------------------------------ orbitals in real space
+  if (have_orb) then
+    allocate (atoms(3, n), cent_m(3, n), Tout(n, n, nR), Rout(3, nR))
+    do i = 1, n
+      atoms(:, i) = tau(:, perm(i))
+      cent_m(:, i) = centres(:, perm(i))
+    end do
+    Rout = sc%R
+    do iR = 1, nR                               ! T[iR, i, j], j (the Loewdin orbital) fastest
+      do i = 1, n
+        do j = 1, n
+          Tout(j, i, iR) = cmplx(TR(i, perm(j), iR), kind=real32)
+        end do
+      end do
+    end do
+    block
+      type(npz_out_t) :: o
+      character(len=:), allocatable :: f, dn
+      f = trim(outdir)//'/'//stem//'_orb.npz'
+      dn = itoa(n)
+      open (newunit=o%u, file=f, access='stream', form='unformatted', status='replace', action='write', iostat=ios)
+      if (ios /= 0) call die('cannot write '//f)
+      call npz_copy(o, orb)
+      call npz_add(o, 'T_R', '<i4', itoa(nR)//', 3', c_loc(Rout), 12_int64 * nR)
+      call npz_add(o, 'T', '<c8', itoa(nR)//', '//dn//', '//dn, c_loc(Tout), 8_int64 * nR * n * n)
+      call npz_add(o, 'centres', '<f8', dn//', 3', c_loc(cent_m), 24_int64 * n)
+      call npz_add(o, 'atoms', '<f8', dn//', 3', c_loc(atoms), 24_int64 * n)
+      call npz_close(o)
+      write (*, '(a)') 'wrote '//f//' (plot_exciton.py --orbitals)'
+    end block
+    deallocate (Tout)
   end if
 
   ! ------------------------------------------------------------------ form factors

@@ -188,13 +188,13 @@ Plotting exciton wavefunctions
 centres, or the wavefunction at a fixed hole position. `make main` rebuilds the solver.
 `make pp` copies the Python utilities into `bin/`. You can also run them directly from
 `utils/`. Use Python 3.10+ with NumPy and Matplotlib. Continuous Wannier plots also
-use SciPy. SIESTA plots use `sisl` (tested with 0.16.4) and may need `netCDF4` for ion.nc.
+use SciPy, as does `--orbitals`. `--siesta` uses `sisl` (tested with 0.16.4) and may need `netCDF4` for ion.nc.
 
 | Quantity | Command | Required data |
 | --- | --- | --- |
 | Reciprocal weight | `plot_exciton.py k` | Existing `exc_den_*.dat`, `exc_wf_*.dat` or binary export |
 | Probability at Wannier centres | `plot_exciton.py sites` | Binary export, centres and a hole orbital index |
-| Fixed-hole wavefunction | `plot_exciton.py real` | Binary export, hole coordinates and SIESTA orbitals or Wannier90 grids |
+| Fixed-hole wavefunction | `plot_exciton.py real` | Binary export, hole coordinates and the orbital file of the converter (`--orbitals`), SIESTA orbitals or Wannier90 grids |
 
 With a Python environment active, install the dependencies for all three modes with
 `python3 -m pip install numpy matplotlib scipy sisl netCDF4`. Run
@@ -261,12 +261,12 @@ orthonormal Wannier orbitals are summed at coincident centres and normalized ove
 one k-mesh supercell. The cross marks the hole. `--centres` accepts a `.wout` or
 `_r.dat` file and can be omitted when the export contains the Wannier centres.
 This mode requires `DFT=W`. Squared expansion coefficients in a nonorthogonal
-SIESTA basis would not be probabilities.
+basis (`DFT=S`) would not be probabilities.
 
 ### Continuous real space
 
 ```sh
-python3 utils/plot_exciton.py real out/exciton.bin --state 1 --siesta graphene.fdf \
+python3 utils/plot_exciton.py real out/exciton.bin --state 1 --orbitals siesta-NP_orb.npz \
     --hole 0 0 10.6 --size 18 18 --grid 301 301 --log -o electron.png
 python3 utils/plot_exciton.py real out/exciton_q2.bin --state 1 --wannier seed \
     --hole 1.2 0 0.6 --size 20 20 6 --grid 151 151 51 -o volume.png
@@ -282,7 +282,19 @@ file and a central slice. The grid includes both endpoints. Use
 the field shown in the figure and written to XSF. For a spinor amplitude,
 select a single pair with `--spins H E`. `--log` affects only the displayed density.
 
-* **SIESTA** uses the original FDF and its matching `*.ion.xml` or `*.ion.nc` files.
+* **`--orbitals FILE`** works for every converter of `wtb_interfaces` except phonopy. Run
+  the converter with `--orbitals` (`--orbitals-only` leaves the other files as they are) to
+  get `<name>-<TYPE>_orb.npz`: the radial functions and the l, m and spin of each orbital,
+  in the order of the model. NP, SP and SOC are supported. For a Loewdin model
+  (`DFT=W`) use the file that `lowdin2wtb.py` or `bin/lowdin2wtb.x` (its Fortran version,
+  `utils/lowdin2wtb.F90`) writes from the one of the basis: `--orbitals siesta-NP_orb.npz`. Functions on a grid,
+  `seed_wf.bin` from `wannier2wtb.py --ff-save` (spinors included) or
+  `paoflow2wtb.py --orbitals`, are read with the same option and interpolated linearly
+  (they are loaded into memory without their far tails, up to the size of the file), and
+  must be of the same wannierization as the model.
+  The lattice, spin type, orbital count and available centres are checked. The options
+  below read the files of the original code instead.
+* **SIESTA** (`--siesta`) uses the original FDF and its matching `*.ion.xml` or `*.ion.nc` files.
   Keep these together as for `siesta2wtb.py`. The utility evaluates the numerical
   orbitals with [sisl](https://sisl.readthedocs.io/en/latest/api/generated/sisl.AtomicOrbital.html),
   including translated neighbours, using the overlap-normalized eigenvectors
@@ -290,7 +302,7 @@ select a single pair with `--spins H E`. `--log` affects only the displayed dens
   used for conversion. The lattice, orbital count and available centres are checked.
   Spin blocks follow `siesta2wtb.py`. The default density sums the squared moduli
   for all hole and electron spin pairs. `--spins 1 2` selects hole up and electron down.
-* **Wannier90** uses `seed.wout`, `seed_r.dat` and `seed_00001.xsf`, … from the same
+* **Wannier90** (`--wannier`) uses `seed.wout`, `seed_r.dat` and `seed_00001.xsf`, … from the same
   Wannierization. Supply the seed path without an extension. Set `write_rmn = true`,
   `wannier_plot = true` and `wannier_plot_format = xcrysden`. Provide the UNK files
   and choose a [plot supercell](https://wannier90.readthedocs.io/en/latest/user_guide/wannier90/parameters/#post-processing)

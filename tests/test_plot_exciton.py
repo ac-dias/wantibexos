@@ -2,6 +2,7 @@
 """End-to-end checks for plot_exciton.py. Pass wtb.x and optionally --mpiexec PATH."""
 import argparse
 from dataclasses import replace
+from dataclasses import replace
 from importlib.util import find_spec
 import os
 from pathlib import Path
@@ -131,6 +132,42 @@ AtomicCoordinatesFormat Ang
     v = bloch(ex.k, ex.bands[:, 0])[0]
     c = bloch(ex.k+ex.q, ex.bands[:, 1])
     close(psi, np.mean(ex.a[:, 0, 0]*v.conj()*c, axis=1), atol=1.e-7)
+    r = np.linspace(1e-5, orb.R, 1500)
+    check_orbital_file(path, ex, dict(r=r, f=orb.psi(np.outer(r, [0, 0, 1]))*np.sqrt(4*np.pi)), points, psi)
+
+
+def check_orbital_file(path, ex, radial, points, psi):
+    """--orbitals: *_orb.npz of the basis and of a Loewdin model, and functions on a grid (*_wf.bin)"""
+    def field(e, file, hole=points[0]):
+        e, groups, ns = wf.orbital_basis(e, path/file)
+        return wf.real_space(e, groups, wf.electron_coefficients(e, wf.hole_bloch(e, groups, ns, hole)), points)[:, 0, 0]
+
+    n = len(ex.tau)
+    basis = dict(format=1, lat=ex.lat, kind='NP', tau=ex.tau, start=[0, len(radial['r'])], **radial,
+                 **{k: np.zeros(n, int) for k in ('l', 'm', 'spin', 'table')})
+    np.savez(path/'s_orb.npz', **basis)
+    close(field(ex, 's_orb.npz'), psi, atol=1e-5)
+    # T(k) of three cells: the coefficients c' of the model are those with c = T(k) c'
+    cells = np.array([[0, 0, 0], [1, 0, 0], [-1, 0, 0]])
+    t = np.array([[[1, .2], [.1, 1]], [[.1, .3j], [0, .1]], [[.2, 0], [.1, -.1]]])
+    np.savez(path/'w_orb.npz', **basis, T_R=cells, T=t, centres=ex.tau, atoms=ex.tau)
+    back = [[np.linalg.solve(np.tensordot(np.exp(1j*(cells @ ex.lat) @ k), t, 1), c) for k, c in zip(ks, ex.bands[:, b])]
+            for b, ks in enumerate((ex.k, ex.k+ex.q))]
+    close(field(replace(ex, dft='W', bands=np.swapaxes(back, 0, 1)), 'w_orb.npz'), psi, atol=1e-5)
+    # grid: at its points the functions are the values of the file, with the period of the supercell
+    M, size = np.array([5, 4, 3]), ex.mesh*np.array([5, 4, 3])
+    w = np.random.default_rng(3).normal(size=(n, 1, *size, 2)) @ [1, 1j]
+    with open(path/'g_wf.bin', 'wb') as f:
+        f.write(b'WTBWF001')
+        np.array([n, 1, *ex.mesh, *M], '<i4').tofile(f)
+        f.write(bytes(32))
+        for x in (ex.lat, ex.tau, np.ones(n)):
+            np.asarray(x, '<f8').tofile(f)
+        w.astype('<c8').tofile(f)
+    groups, ns = wf.grid_basis(replace(ex, dft='W'), path/'g_wf.bin')
+    for g in groups:
+        i = np.rint(g.low*M).astype(int) + [[1, 2, 0], [3, 0, 1], [0, 1, 2]]
+        close(g.evaluate(i/M)[:, 0, 0], w[g.orbitals[0], 0][tuple((i % size).T)], atol=1e-5)
 
 
 def check_spin_and_gauge(ex):
@@ -140,13 +177,13 @@ def check_spin_and_gauge(ex):
     phi = rng.normal(size=(nk, ex.bands.shape[-1]//2))
     def evaluate(x):
         hole = np.einsum('kvha,ka->kvh', x.bands[:, :nv].reshape(nk, nv, 2, -1), phi)
-        return wf.electron_coefficients(x, hole, 2)
+        return wf.electron_coefficients(x, hole)
     base = evaluate(ex)
     phase = np.exp(1j*rng.uniform(-np.pi, np.pi, (nk, nv+nc)))
     moved = replace(ex, bands=ex.bands*phase[:, :, None],
                     a=ex.a*phase[:, None, :nv]*phase[:, nv:, None].conj())
     close(evaluate(moved), base, atol=1e-12)
-    assert base.shape[3:5] == (2, 2)
+    assert base.shape[3:] == (2, ex.bands.shape[-1])
     close(np.sum(wf.reciprocal(ex)), 1., atol=1e-5)
 
 
