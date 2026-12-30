@@ -1266,6 +1266,20 @@ some of its operations, because it is not symmetric enough (`BSE_SYM`, `BSE_REAL
 command with the files of the input. Use the new Hamiltonian together with the new basis set. Omit `--ff` for models without form factors. The table must
 contain complete Q stars, including opposite vectors and tied images. `--check` only measures the input.
 
+The same script takes `DFT= W` models of `wannier2wtb.py` (`-NP`, `-SOC` and `-SP`), with the `.chk` and `.amn` files of the
+Wannier90 run next to them: `python3 utils/wtb_symmetrize.py DIR --tb wannier90-NP.dat --basis basis_set-NP --tr`.
+The localized Wannier functions are kept: H is averaged in the basis of the projections, to which these files relate the
+functions at each k, and taken back. `sym/` then holds only the new tight-binding file; the old one is not touched, and its
+`basis_set`, `*_r.dat` (not symmetrized) and `*_ff.bin` go with the new one. It refuses a model whose projections do not
+span the Wannier functions at some k (smallest singular value below 0.1). Monolayer NiO2 (16x16): the deviation of H goes
+from 8e-3 eV to 2e-14 eV, the bands on the k mesh change by up to 1.3e-4 eV and the imaginary part of H(R), 2.4e-4 eV
+before, for which `BSE_REAL= T` refused it, is zero. `BSE_SYM= PG` and `ALL` still require `DFT= S`.
+A spin-polarized model (`PREFIX-SP.dat`) takes the seednames of its two runs, `--seed SEED_UP --down SEED_DN`. Each spin is
+averaged by itself, over the operations that keep the magnetic moments: atoms whose mean orbital energies differ by more
+than 0.05 eV, in either spin, count as different species (the sublattices of an antiferromagnet); the operations that
+exchange the spins are not used. `--tr` then only makes H(R) real, as it is without spin-orbit coupling.
+`python3 tests/test_sym_wannier.py` tests it on synthetic Wannier90 files; the SP case has not been run on a real model.
+
 From a scratch copy, `make test-symmetry` runs the model and Fortran driver tests, `make test-sym-full` runs
 the Python round trips and `make test-bse-sym` runs application checks. The last target also compares the
 reconstructed IPA with a direct diagonalization at every k of the same projected model. It checks occupations,

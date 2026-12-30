@@ -355,6 +355,7 @@ test-sym-models:
 test-sym-full:
 	$(PYTHON) tests/test_sym_models.py --full
 	$(PYTHON) tests/test_sym_roundtrip.py
+	$(PYTHON) tests/test_sym_wannier.py
 
 $(BUILD_DIR)/tests/test_sym_%.x: tests/test_sym_%.F90 $(SYM_OBJ)/sym_%.o makefile.inc
 	@mkdir -p $(dir $@)

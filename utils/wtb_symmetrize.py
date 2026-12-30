@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Idealize and symmetrize a DFT=S tight-binding model over its space group (numpy and spglib).
+"""Idealize and symmetrize a tight-binding model, DFT=S or DFT=W (Wannier90), over its space group (numpy and spglib).
 
 Usage:
     python3 utils/wtb_symmetrize.py DIR [--tb tb-NP.dat] [--basis basis_set-NP] [--rmatrix tb-NP_r.dat]
@@ -25,11 +25,29 @@ Steps (the offline counterpart of the idealization that BSE_SYM= PG / ALL perfor
   5. the files are written into --outdir with their original names (a run directory), with a report.
 
 --check only reports the invariance of the model as it is (no idealization, nothing written).
+
+DFT=W (seedname-NP.dat, -SOC.dat or -SP.dat of wannier2wtb.py, recognized by its layout):
+    python3 utils/wtb_symmetrize.py DIR --tb SEEDNAME-NP.dat --basis basis_set-NP [--seed SEEDNAME] [--tr] [--check] [--outdir DIR/sym]
+Localized Wannier functions are not the orbitals of the basis file, so they cannot be rotated as those are. SEEDNAME.chk and
+SEEDNAME.amn of the same Wannier90 run, in DIR, give the unitary matrix P(k) between the functions and the (orthonormalized)
+projections, which transform as the basis file says: H(k) is taken to the projections, averaged over the group on the k mesh of
+Wannier90, and taken back. The new file holds H(R) of the same localized functions, on the same lattice vectors: only the
+tight-binding file is written, and the basis_set, *_r.dat and *_ff.bin of the old one go with it. The model is refused
+when the projections do not span the Wannier functions. With --tr the phases of the functions are also made to satisfy time
+reversal (real H(R) without spin), if they are close to it.
+Spin-polarized models (seedname-SP.dat, two Wannier90 runs) take the seednames of both runs:
+    python3 utils/wtb_symmetrize.py DIR --tb PREFIX-SP.dat --seed SEED_UP --down SEED_DN [--tr]
+Each spin is averaged by itself, over the operations that keep the moments: atoms whose mean orbital energies differ (by
+more than 0.05 eV, in either spin) count as different species, as the sublattices of an antiferromagnet. The operations that
+exchange the spins are not used, and --tr only makes H(R) real.
+
+The input files are never changed.
 """
 import argparse
 import json
 import math
 from pathlib import Path
+from types import SimpleNamespace
 import sys
 
 import numpy as np
@@ -370,6 +388,281 @@ def time_reversal(mats, soc, n):
 
 
 # --------------------------------------------------------------------------------------------------------------
+# DFT=W
+
+
+def is_wannier(fname):
+    """the layout of wannier2wtb.py (a *_hr.dat after the lattice): a comment where a DFT=S file has the number of orbitals"""
+    if wtf.is_binary(str(fname)):
+        return False
+    with open(fname) as f:
+        head = [f.readline().split() for _ in range(9)]
+
+    def integer(p):
+        return len(p) == 1 and p[0].isdigit()
+    return not integer(head[6]) and integer(head[7]) and integer(head[8])
+
+
+def read_wannier(fname):
+    """(the 6 lines up to the lattice, kind, lattice, runs); a run, one or, in SP, up and down, is (text up to the
+    degeneracies, integer R (nR, 3), degeneracies, H(R) as in the file (nR, n, n))"""
+    runs = []
+    with open(fname) as f:
+        top = [f.readline() for _ in range(6)]
+        kind = top[0].split()[0]
+        for _ in range(2 if kind == 'SP' else 1):
+            head = [f.readline() for _ in range(3)]
+            n, nr = int(head[1]), int(head[2])
+            deg = []
+            while len(deg) < nr:
+                head.append(f.readline())
+                deg += [int(v) for v in head[-1].split()]
+            d = np.loadtxt(f, ndmin=2, max_rows=nr * n * n)
+            if d.shape != (nr * n * n, 7):
+                raise ValueError('%s: not a tight-binding file of wannier2wtb.py' % fname)
+            d = d.reshape(nr, n * n, 7)
+            H = np.zeros((nr, n, n), complex)
+            i, j = d[0, :, 3].astype(int) - 1, d[0, :, 4].astype(int) - 1
+            H[:, i, j] = d[:, :, 5] + 1j * d[:, :, 6]
+            runs.append((''.join(head), d[:, 0, :3].astype(int), np.array(deg), H))
+        if f.read().strip():
+            raise ValueError('%s: more data than its header says' % fname)
+    lat = np.array([[float(v) for v in l.split()] for l in top[3:6]])
+    return ''.join(top), kind, lat, runs
+
+
+def write_wannier(fname, top, runs):
+    with open(fname, 'w') as f:
+        f.write(top)
+        for head, rs, _, H in runs:
+            f.write(head)
+            for r, M in zip(rs, H):
+                for j, i in np.ndindex(M.T.shape):
+                    f.write('%5d%5d%5d%5d%5d%18.12f%18.12f\n' % (*r, i + 1, j + 1, M[i, j].real, M[i, j].imag))
+
+
+def read_chk(fname):
+    """(k mesh, k points, window bands of each k, V(k) (window bands, functions), Cartesian centres) of seedname.chk"""
+    def records():
+        with open(fname, 'rb') as f:
+            while True:
+                h = f.read(4)
+                if not h:
+                    return
+                d = f.read(int(np.frombuffer(h, '<i4')[0]))
+                if f.read(4) != h:
+                    raise ValueError('%s: not a complete Fortran unformatted file' % fname)
+                yield d
+    rec = records()
+
+    def ints():
+        return np.frombuffer(next(rec), '<i4')
+    next(rec)                                                      # header
+    nb = int(ints()[0])
+    for _ in range(4):                                             # excluded bands (number, list), the two lattices
+        next(rec)
+    nk = int(ints()[0])
+    mesh = ints().astype(int)
+    kpt = np.frombuffer(next(rec), '<f8').reshape(nk, 3)
+    next(rec)                                                      # neighbours
+    nw = int(ints()[0])
+    next(rec)                                                      # checkpoint
+    win, opt = np.ones((nk, nb), bool), None
+    if ints()[0]:                                                  # disentanglement
+        next(rec)
+        win = ints().reshape(nk, nb) != 0
+        next(rec)
+        opt = np.frombuffer(next(rec), '<c16').reshape(nk, nw, nb).transpose(0, 2, 1)
+    U = np.frombuffer(next(rec), '<c16').reshape(nk, nw, nw).transpose(0, 2, 1)
+    next(rec)                                                      # M matrix
+    centres = np.frombuffer(next(rec), '<f8').reshape(nw, 3)
+    bands = [np.flatnonzero(w) for w in win]
+    V = [U[k] if opt is None else opt[k, :len(bands[k])] @ U[k] for k in range(nk)]
+    return nb, mesh, kpt, bands, V, centres
+
+
+def polar(M):
+    u, sv, vh = np.linalg.svd(M)
+    return u @ vh, sv.min()
+
+
+def fold(mats, mesh):
+    """the matrices summed over the lattice vectors that are equal on the k mesh"""
+    out = {}
+    for k, v in mats.items():
+        q = tuple(int(x) for x in np.mod(k, mesh))
+        out[q] = out[q] + v if q in out else v
+    return out
+
+
+MOMENT_TOL = 0.05                                                  # eV
+
+
+def gauge(M, Q):
+    return np.einsum('kji,kjl,klm->kim', Q.conj(), M, Q, optimize=True)
+
+
+def read_run(d, seed, A, rows, order, run):
+    """a Wannier90 run (one spin of an SP model) seen from its projections: H(k), P(k), H(R) of the projections, ..."""
+    _, rs, deg, H = run
+    n = H.shape[1]
+    for ext in ('.chk', '.amn'):
+        if not (d / (seed + ext)).exists():
+            raise SystemExit('%s: not found; DFT=W needs the .chk and .amn of the Wannier90 run (--seed)' % (d / (seed + ext)))
+    B = Basis([rows[i] for i in order], n)
+    nb, mesh, kpt, bands, V, centres = read_chk(d / (seed + '.chk'))
+    nk = len(kpt)
+    with open(d / (seed + '.amn')) as f:
+        f.readline()
+        size = [int(v) for v in f.readline().split()]
+        if size != [nb, nk, n] or V[0].shape[1] != n:
+            raise SystemExit('%s.amn (bands, k points, projections %s), %s.chk (%d, %d, %d functions) and the model (%d '
+                             'functions) do not match' % (seed, size, seed, nb, nk, V[0].shape[1], n))
+        amn = np.loadtxt(f)
+    amn = (amn[:, 3] + 1j * amn[:, 4]).reshape(nk, n, nb).transpose(0, 2, 1)
+    if np.prod(mesh) != nk or abs((1.0 / deg).sum() - nk) > 1e-6:
+        raise SystemExit('the lattice vectors of the model are not those of the k mesh %s of %s.chk' % (mesh, seed))
+
+    grid = np.array(list(np.ndindex(*mesh)))
+    ek = np.exp(2j * np.pi * kpt @ grid.T)
+
+    def to_r(M):
+        x = np.tensordot(ek.conj().T, M, 1) / nk
+        return {tuple(int(v) for v in g): x[i] for i, g in enumerate(grid)}
+
+    def to_k(mats):
+        return np.tensordot(ek, np.array([mats.get(tuple(int(v) for v in g), np.zeros((n, n))) for g in grid]), 1)
+
+    ij = np.ix_(order, order)
+    er = np.exp(2j * np.pi * kpt @ rs.T)
+    Hk = np.tensordot(er, np.array([M[ij] / g for M, g in zip(H, deg)]), 1)
+    ps = [polar(V[k].conj().T @ amn[k, bands[k]]) for k in range(nk)]
+    P = np.array([p[0][ij] for p in ps])
+    smin = min(p[1] for p in ps)
+    # Wannier90 may have the projections in other cells than the basis file: they are where the functions they make up are
+    cen = centres[order]
+    half = [np.where(g > m // 2, g - m, g) for g, m in zip(grid.T, mesh)]
+    w2 = np.abs(np.array(list(to_r(P).values()))) ** 2             # |<function, 0|projection, R>|^2
+    pos = (np.einsum('rwp,wc->pc', w2, cen) - np.einsum('rwp,rc->pc', w2, np.array(half).T @ A)) / w2.sum((0, 1))[:, None]
+    cell = np.zeros((n, 3))
+    for _, x, idx, _ in B.atoms:
+        full = idx + [i + B.n for i in idx] if B.soc else idx
+        cell[full] = np.rint(np.linalg.solve(A.T, pos[full].mean(0) - x))
+    P = P * np.exp(2j * np.pi * kpt @ cell.T)[:, None, :]
+    return SimpleNamespace(seed=seed, B=B, n=n, mesh=mesh, order=order, H=H, er=er, Hk=Hk, P=P, smin=smin, to_r=to_r, to_k=to_k,
+                           Hp=to_r(gauge(Hk, P)))
+
+
+def split_by_moment(runs):
+    """in an SP model, the atoms of one species whose mean orbital energies differ, in either spin, become different species"""
+    levels = {}
+    for w in runs:
+        for sp, x, _, shells in w.B.atoms:
+            e = [w.Hp[0, 0, 0][q, q].real.mean() for _, q in shells]
+            levels.setdefault((sp, tuple(np.round(x, 4))), []).extend(e)
+    names, kinds = {}, []
+    for (sp, x), e in levels.items():
+        same = [q for q, (s, f) in enumerate(kinds) if s == sp and len(f) == len(e) and np.abs(np.subtract(e, f)).max() < MOMENT_TOL]
+        if not same:
+            kinds.append((sp, e))
+        names[sp, x] = '%s#%d' % (sp, same[0] if same else len(kinds) - 1)
+    for w in runs:
+        for at in w.B.atoms:
+            at[0] = names[at[0], tuple(np.round(at[1], 4))]
+
+
+def symmetrize_run(a, A, w):
+    """(H(R) of the file averaged, None with --check; report)"""
+    B, mesh, P = w.B, w.mesh, w.P
+    ops, group = operations(A, B, a.symprec)
+    print('%s: DFT=W, space group %s (%d), %d operations at symprec %g; spinors: %s; k mesh %s' % (
+        w.seed, group['international'], group['number'], len(ops), a.symprec, B.soc, 'x'.join(str(m) for m in mesh)))
+    A2, _, ops = idealize(A, B, ops)
+    if any(np.any(op['W'] * mesh[None, :] % mesh[:, None]) for op in ops):
+        raise SystemExit('the k mesh of Wannier90 does not have the symmetry of the crystal')
+    print('  projections x Wannier functions: smallest singular value %.3f (1: the same space)' % w.smin)
+    if w.smin < 0.1:
+        raise SystemExit('refused: at some k points the projections do not span the Wannier functions, whose symmetry is then '
+                         'unknown (projections that the disentanglement replaced by other states)')
+
+    def dev(mats):
+        out = 0.0
+        for op in ops:
+            R, tc = cartesian(op, A2)
+            out = max(out, deviation(fold(transform(mats, B, op, R, tc, A2), mesh), mats))
+        return out
+    before = dev(w.Hp)
+    tr0 = deviation(fold(time_reversal(w.Hp, B.soc, B.n), mesh), w.Hp)
+    print('  deviation of H from the space group %.2e eV, from time reversal %.2e eV' % (before, tr0))
+    report = {'group': group, 'operations': len(ops), 'soc': B.soc, 'norb': w.n, 'dft': 'W', 'smallest_singular_value': float(w.smin),
+              'before': before, 'before_tr': tr0}
+    Hn = None
+    if not a.check:
+        Hs = average([fold(transform(w.Hp, B, op, *cartesian(op, A2), A2), mesh) for op in ops])
+        if a.tr:
+            Hs = time_reversal(Hs, B.soc, B.n)
+            Pt = np.array([polar(M)[0] for M in w.to_k(time_reversal(w.to_r(P), B.soc, B.n))])
+            report['phase_change'] = float(np.abs(Pt - P).max())
+            if report['phase_change'] < 0.1:
+                P = Pt
+            else:
+                print('  WARNING: the Wannier functions are not %s: H has time reversal, but wtb.x (BSE_REAL, BSE_SYM= TR) will '
+                      'not recognize it in these functions' % ('pairs of opposite spin' if B.soc else 'real'))
+        new = np.einsum('kij,kjl,kml->kim', P, w.to_k(Hs), P.conj(), optimize=True)
+        new = 0.5 * (new + new.conj().transpose(0, 2, 1))
+        report['after'] = dev(w.to_r(gauge(new, P)))
+        report['change_bands'] = float(np.abs(np.linalg.eigvalsh(new) - np.linalg.eigvalsh(w.Hk)).max())
+        back = np.argsort(w.order)
+        Hn = (np.tensordot(w.er.conj().T, new, 1) / len(w.Hk))[:, back][:, :, back]
+        report['change_H'] = float(np.abs(Hn - w.H).max())
+        print('  averaged: deviation after %.2e eV; H changed by %.2e eV, the bands on the k mesh by up to %.2e eV' % (
+            report['after'], report['change_H'], report['change_bands']))
+        if report['change_bands'] > 0.01:
+            print('  WARNING: the bands changed by more than 0.01 eV: this is not numerical noise; compare them before use')
+    return Hn, report
+
+
+def main_wannier(a):
+    d = Path(a.dir)
+    if a.rmatrix or a.ff:
+        raise SystemExit('DFT=W: the functions stay the same, so the *_r.dat and *_ff.bin files need no change: '
+                         'omit --rmatrix and --ff')
+    top, kind, A, parts = read_wannier(d / a.tb)
+    if (kind == 'SP') != bool(a.down) or (kind == 'SP' and not a.seed):
+        raise SystemExit('--seed and --down name the spin-up and the spin-down runs of an SP model; %s is %s' % (a.tb, kind))
+    seeds = [a.seed or a.tb.rsplit('-', 1)[0]] + ([a.down] if a.down else [])
+    basis = a.basis or 'basis_set-' + kind
+    if not (d / basis).exists():
+        raise SystemExit('%s: not found (--basis)' % (d / basis))
+    rows = read_basis(d / basis)
+    sizes = [H.shape[1] for _, _, _, H in parts]
+    if len(rows) != sum(sizes):
+        raise SystemExit('%s has %d rows, the model %d functions' % (basis, len(rows), sum(sizes)))
+    runs = []
+    for seed, n, part in zip(seeds, sizes, parts):
+        order = np.arange(n)
+        if kind not in ('NP', 'SP'):                               # spins alternate in DFT=W; Basis wants up, then down
+            order = np.concatenate([order[::2], order[1::2]])
+        runs.append(read_run(d, seed, A, rows[:n], order, part))
+        rows = rows[n:]
+    if kind == 'SP':
+        split_by_moment(runs)
+    done = [symmetrize_run(a, A, w) for w in runs]
+    report = done[0][1] if kind != 'SP' else {'up': done[0][1], 'down': done[1][1]}
+    if not a.check:
+        out = Path(a.outdir) if a.outdir else d / 'sym'
+        out.mkdir(parents=True, exist_ok=True)
+        if (out / a.tb).resolve() == (d / a.tb).resolve():
+            raise ValueError('choose a separate output directory')
+        write_wannier(out / a.tb, top, [(h, rs, g, Hn) for (h, rs, g, _), (Hn, _) in zip(parts, done)])
+        (out / 'symmetrize_report.json').write_text(json.dumps(report, indent=1) + '\n')
+        print('  written: %s; the old %s is kept, and its basis_set, *_r.dat and *_ff.bin go with the new one' % (out / a.tb, d / a.tb))
+    if a.report:
+        Path(a.report).write_text(json.dumps(report, indent=1) + '\n')
+    return 0
+
+
+# --------------------------------------------------------------------------------------------------------------
 
 
 def load(directory, tb=None, basis=None, rmatrix=None):
@@ -597,12 +890,16 @@ def main(argv=None):
     ap.add_argument('--basis')
     ap.add_argument('--rmatrix')
     ap.add_argument('--ff', '--formfactor', help='also check or average a BSE_FF_FILE (WTBFF001)')
+    ap.add_argument('--seed', help='DFT=W: the Wannier90 seedname of the .chk and .amn files [the name of --tb without -NP.dat]')
+    ap.add_argument('--down', metavar='SEED_DN', help='DFT=W, SP model: the seedname of the spin-down run (--seed is the spin-up one)')
     ap.add_argument('--symprec', type=float, default=1e-3)
     ap.add_argument('--tr', action='store_true', help='also average over time reversal')
     ap.add_argument('--check', action='store_true', help='report the invariance only')
     ap.add_argument('--outdir')
     ap.add_argument('--report')
     a = ap.parse_args(argv)
+    if a.tb and is_wannier(Path(a.dir) / a.tb):
+        return main_wannier(a)
     data = load(a.dir, a.tb, a.basis, a.rmatrix)
     A = data['lattice']
     ops, group = operations(A, data['basis'], a.symprec)

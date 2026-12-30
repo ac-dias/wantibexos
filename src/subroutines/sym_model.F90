@@ -74,8 +74,20 @@ contains
 			call sym_note(' in another order than BASIS_SET= or an arbitrary Wannier gauge. Symmetrize only if the symmetry should be')
 			call sym_note(' there, otherwise the physics changes: use BSE_SYM= NONE and BSE_REAL= F instead. To symmetrize:')
 		end if
-		if (dft/='S') then
-			call sym_note(' the tools of WanTiBEXOS symmetrize only DFT= S models; use BSE_SYM= NONE and BSE_REAL= F with this one.')
+		if (dft=='W') then
+			call sym_note(' - a new PARAMS_FILE= (Python with numpy and spglib), written in the folder sym; the .chk and .amn files of the')
+			call sym_note('   Wannier90 run have to be in the folder of the old one, which is kept:')
+			call sym_note('     python3 wtb_symmetrize.py '//trim(folder(params))//' --tb '//trim(name(params))//' --basis '// &
+				trim(name(basisset))//trim(merge(' --seed SEED_UP --down SEED_DN','                              ',systype=='SP'))//' --tr')
+			if (systype=='SP') then
+				call sym_note('   (the seednames of the spin-up and spin-down runs). The other input files stay the same.')
+			else
+				call sym_note('   (without --tr for a magnetic system). The other input files stay the same.')
+			end if
+			flush(6)
+			return
+		else if (dft/='S') then
+			call sym_note(' the tools of WanTiBEXOS symmetrize only DFT= S and DFT= W models; use BSE_SYM= NONE and BSE_REAL= F with this one.')
 			flush(6)
 			return
 		end if
