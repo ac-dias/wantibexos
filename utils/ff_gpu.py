@@ -1,16 +1,23 @@
-"""ff_gpu.py [options of wannier2wtb.py]: wannier2wtb.py --ff-load/--ff-unk with the form factors computed on NVIDIA GPUs (PyTorch).
-
-Only compute_spins is replaced: same pairs, boxes and Q as the CPU version; pairs of weight 0 (ws_weights) are skipped.
-Each finished lattice vector is kept in ff_parts_<key>/, so a run that stopped continues where it was.
+"""ff_gpu.py: the form factors (BSE_FF) of wannier2wtb.py computed on NVIDIA GPUs, for layers in the plane of a1 and a2.
 
     module load wtb_interfaces
     python3 utils/ff_gpu.py SEEDNAME --ff-only --mesh NGX NGY NGZ --ff-load --yes
 
-For layers in the plane of a1 and a2. wannier2wtb.py comes from $WTB_INTERFACES_HOME/source (the module sets it) or from
-the wtb_interfaces folder next to wantibexos. The dipole check of wannier2wtb.py is not done here.
-FF_GPUS=0,1: the cards to use [0].  FF_GPU_R=0,5,9: only these lattice vectors, without the final file (test)."""
+Run it in the folder of the Wannier90 files; it writes SEEDNAME_ff.bin. It takes the options of wannier2wtb.py, with one of
+  --ff-load            the Wannier functions from SEEDNAME_wf.bin (written by wannier2wtb.py --ff-unk --ff-save)
+  --ff-unk             the Wannier functions from the UNK files and SEEDNAME.chk
+Environment variables:
+  FF_GPUS=0,1          the cards to use [0]
+  FF_GPU_R=0,5,9       only these lattice vectors, without the final file (test)
+  WTB_INTERFACES_HOME  where source/wannier2wtb.py is (set by the module) [the wtb_interfaces folder next to wantibexos]
+
+Python needs NumPy and PyTorch with CUDA. Same pairs, boxes and Q as the CPU version; pairs of weight 0 (ws_weights) are
+skipped. Each finished lattice vector is kept in ff_parts_<key>/: run again to continue after a stop; delete the folder
+when the file is done. The dipole check of wannier2wtb.py is not done here."""
 import hashlib, multiprocessing, os, sys, time
 import numpy as np
+if __name__ == "__main__" and {"-h", "--help"} & set(sys.argv[1:]):
+    print(__doc__ + "\n\nThe options of wannier2wtb.py:\n", flush=True)
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.environ.get("WTB_INTERFACES_HOME", os.path.join(HERE, "..", "..", "wtb_interfaces")), "source"))
 import wannier2wtb as w
