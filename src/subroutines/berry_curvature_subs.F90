@@ -137,6 +137,7 @@ subroutine berry_chern(filename,dft,ngrid,nk,nocp,w90basis,nvec,rvec,ovp,kpts,oc
 	if (.not. kdist_root()) return
 	open(unit=301,file=filename,status='unknown')
 	write(301,'(A)') '# Chern number of the occupied bands (NP: of one spin), averaged over the third direction'
+	write(301,'(A,3(1X,I0))') '# Monkhorst-Pack mesh:',ngrid
 	write(301,'(A)') '# plane, Chern number, largest phase of a mesh cell / pi (close to 1: use a denser mesh)'
 	do l=3,1,-1
 		a=mod(l,3)+1

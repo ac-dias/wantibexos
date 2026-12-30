@@ -137,7 +137,15 @@ def main():
         (path/'model.dat').write_text('\n'.join(lines)+'\n')
         (path/'basis').write_text('# basis\n1 X 0 0 0 0 0 0\n2 X 0 0 0 0 0 0\n')
         n = 48
+        # the same layer, flat: on the map of the Brillouin zone the number comes from the mesh of the same RK=
+        flat = root/f'chern-map-{mass}'
+        flat.mkdir()
+        (flat/'model.dat').write_text('\n'.join(lines[:3]+['3 0 0', '-.9 3.4 0', '0 0 4']+lines[6:])+'\n')
+        (flat/'basis').write_text((path/'basis').read_text())
+        wtb(flat, 1, DFT='"W"', SYSDIM='"2D"', KMESH_GEN='"2DBZ"', RK=60.)
+        on_map = chern_file(flat)['b1-b2'][0]
         got = wtb(path, 1, DFT='"W"', SYSDIM='"2D"', NGX=n, NGY=n, NGZ=1)
+        assert abs(on_map-chern_file(path)['b1-b2'][0]) < 1.e-4, (flat, on_map)
         # the flux through the plane of b1 and b2: Omega . (b1 x b2), with Omega = (yz, -xz, xy)
         number, phase = chern_file(path)['b1-b2']
         flux = (got[:, 3:]*[1, -1, 1]) @ np.cross(RECIP[0], RECIP[1])/n**2
@@ -195,7 +203,7 @@ def main():
             print('Chern numbers of the stacked layers:', ', '.join(f'{k} {v[0]:.4f}' for k, v in job.result().items()))
         assert {abs(round(j.result()[2])) for j in cherns} == {0, 1}
     assert not failed, root
-    print(f'berry_app: PASS ({len(jobs)+len(cherns)+len(stacks)} runs); artifacts: {root}')
+    print(f'berry_app: PASS ({len(jobs)+2*len(cherns)+len(stacks)} runs); artifacts: {root}')
 
 
 if __name__ == '__main__':

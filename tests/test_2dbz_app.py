@@ -5,7 +5,7 @@ Usage: python3 tests/test_2dbz_app.py /absolute/path/to/wtb.x
 
 For each lattice: the k points are those of the NGX x NGY mesh of RK=, moved to the first Brillouin zone, with all the equivalent
 points of the border and no other; the Berry curvature and the optical strengths are those of the KMESH_GEN= MKH run at the
-equivalent point. Also the inputs that must stop: the former 2DHEX and 2DRET, no RK=, a cell that is not a layer in the xy plane.
+equivalent point, and chern_number.dat is the same. Also the inputs that must stop: the former 2DHEX and 2DRET, no RK=, a cell that is not a layer in the xy plane.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -87,6 +87,8 @@ def main():
             a, b = table(out/file)[:, 3:], table(ref/file)[source, 3:]
             worst = max(worst, abs(a-b).max()/max(abs(b).max(), 1.e-6))
         assert worst < 1.e-3, (name, worst)
+        chern = [[x for x in (o/'chern_number.dat').read_text().splitlines()] for o in (out, ref)]
+        assert chern[0] == chern[1] and f'mesh: {n[0]} {n[1]} 1' in chern[0][1], (name, chern)
         return f'{name:14s} {n[0]:3d} x{n[1]:3d} mesh, {len(got):4d} points, largest relative difference {worst:.1e}'
 
     def refused(name, word, cell, **extra):

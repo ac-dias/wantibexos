@@ -491,7 +491,8 @@ does not use the scissor either.
 vectors with more than one k point (in 3D, averaged over the third one), from the link variables of Fukui, Hatsugai and
 Suzuki (J. Phys. Soc. Jpn. 74, 1674 (2005)). It is an integer when the number of occupied bands is the same at every k point
 (otherwise it is not computed) and does not need `BSE_CENTER_FILE`. The last column should be well below 1: if it is not, use a
-denser mesh. It is written only with the Monkhorst-Pack mesh (`KMESH_GEN= MKH`). In a `NP` model it is the number of one spin; it is zero with time-reversal symmetry.
+denser mesh. With `KMESH_GEN= 2DBZ` it is
+computed on the Monkhorst-Pack mesh of the same `RK=`, without shift. In a `NP` model it is the number of one spin; it is zero with time-reversal symmetry.
 
 `KMESH_GEN=` chooses the k points of `BERRY_BZ=` and `OPT_BZ=`: `MKH` (default), the Monkhorst-Pack mesh of `NGX/NGY/NGZ`, or
 `2DBZ`, for maps of the first Brillouin zone of any 2D lattice. `2DBZ` needs `RK=`, the density of k points (N_i = RK |b_i|/2pi, as in
