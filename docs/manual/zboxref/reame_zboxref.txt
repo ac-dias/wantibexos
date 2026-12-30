@@ -1,0 +1,3 @@
+-- The boxref_bibtex_xxxx.bib is maintained by Juarez L. F. Da Silva
+-- Add your new references in the boxref_new.bib file, where you add your entries.
+-- All entries should follow the same format as in the boxref_bibtex.

@@ -2,6 +2,7 @@ CLAUDE.md
 *.md
 !README.md
 *.tex
+!/docs/manual/*.tex
 /transporte_wtb.pdf
 /bin/*
 !/bin/readme.txt
