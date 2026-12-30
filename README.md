@@ -4,6 +4,21 @@ WanTiBEXOS DEV Repository
 The online documentation is available in:
 [https://wantibexos.readthedocs.io/en/latest/](https://wantibexos.readthedocs.io/)
 
+Companion repositories
+----------------------
+
+Two other repositories go with this one:
+
+* **[wtb_interfaces](https://github.com/ac-dias/wtb_interfaces)** prepares the input. Its converters read the output
+  of an electronic-structure code (Wannier90, SIESTA, FHI-aims, CRYSTAL, OpenMX, CP2K, Gaussian, GPAW and others)
+  and write the tight-binding files that `wtb.x` reads: the Hamiltonian, the overlap when the basis is not
+  orthogonal, and the `BASIS_SET=` file. Start here if you do not have a tight-binding model yet
+  ([documentation](https://ac-dias.github.io/wtb_interfaces/)).
+* **[wantibexos-recipes](https://github.com/ac-dias/wantibexos-recipes)** has worked examples for the MoS2 monolayer:
+  runs of the features of WanTiBEXOS (bands, DOS, optics, BSE, Berry curvature, thermoelectrics and others) and
+  examples of most of the interfaces, from the electronic-structure code to `wtb.x`. Start here to see how the input
+  files are written.
+
 Performance build
 -----------------
 
