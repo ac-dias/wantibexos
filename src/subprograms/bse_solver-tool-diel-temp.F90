@@ -15,7 +15,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	use hamiltonian_input_variables
 	use bse_tables, only: write_exciton
 	use input_variables, only: basisset, bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bseffecut, sysdim, bse_qfold, bse_nstates, tpv_layers
-	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_center_setup, &
+	use bse_q_optics, only: rmn_data, rmn_destroy, rmn_degeneracy, rmn_center_setup, &
 		center_phase_build, rmn_apply_q0_optical_correction, rmn_dfts_dipoles
 	use basis_set_subs, only: basis_t, basis_set_read
 	use bse_run_record, only: run_record, record_build, record_check_file, record_append
@@ -292,6 +292,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			write(*,*) trim(rmn_message)
 			stop 'Unable to initialize the Wannier position data'
 		end if
+		call rmn_degeneracy(rmn,nvec,rvec,rlat,ffactor)
 		if (Node == 0 .and. use_dmat) then
 			write(300,*) 'DFT=S position matrix:',trim(bsecenterfile)
 			write(300,*) 'Q=0 optical vertex: orbital dipoles <c|D|v> added'

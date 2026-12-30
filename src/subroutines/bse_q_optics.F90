@@ -21,6 +21,7 @@ module bse_q_optics
 	public :: center_phase_gradient_correction
 	public :: rmn_apply_q0_optical_correction
 	public :: rmn_dfts_dipoles
+	public :: rmn_degeneracy
 
 contains
 
@@ -41,7 +42,8 @@ subroutine rmn_read(filename,data,ok,message)
 	! Read Wannier90 seedname_r.dat. The file stores
 	! r_mn(R)=<m,0|r|n,R>, with the x, y, and z complex components on each row.
 	! We intentionally retain the complete Wigner-Seitz table exactly as written:
-	! unlike seedname_hr.dat, seedname_r.dat has no degeneracy block to divide by.
+	! unlike seedname_hr.dat, seedname_r.dat has no degeneracy block to divide by:
+	! the caller does it with that of the Hamiltonian (rmn_degeneracy).
 	! W90's use_ws_distance representation needs seedname_wsvec.dat-dependent
 	! corrections. Those are deliberately not approximated by this first path.
 
@@ -469,6 +471,31 @@ subroutine rmn_apply_q0_optical_correction(data,kpoint,rlat,ev,vv,ec,vc,sme,hrx,
 	ok=.true.
 
 end subroutine rmn_apply_q0_optical_correction
+
+subroutine rmn_degeneracy(data,nvec,rvec,rlat,ffactor)
+	! Divide r(R) by the degeneracy of R, which seedname_r.dat needs like seedname_hr.dat but does not carry: ffactor on the
+	! lattice vectors rvec of the Hamiltonian (1 for DFT=S and for the R absent from it). A SP model has the vectors of the
+	! up part and then those of the down part, of the same k mesh: the first one found is used.
+	type(rmn_data),intent(inout) :: data
+	integer,intent(in) :: nvec
+	real,dimension(nvec,3),intent(in) :: rvec
+	real,dimension(3,3),intent(in) :: rlat
+	integer,dimension(nvec),intent(in) :: ffactor
+
+	integer :: ir,i
+	real :: rcart(3)
+
+	do ir=1,data%nrpts
+		rcart=matmul(real(data%rvec(:,ir)),rlat)
+		do i=1,nvec
+			if (any(abs(rcart-rvec(i,:)) >= 1.0e-4)) cycle
+			data%rmn(:,:,:,ir)=data%rmn(:,:,:,ir)/real(ffactor(i))
+			exit
+		end do
+	end do
+
+end subroutine rmn_degeneracy
+
 
 subroutine rmn_dfts_dipoles(data,w90basis,nvec,rvec,rlat,ovp,tau,dmat,ok,message)
 	! Dipoles between the orbitals of the non-orthogonal DFT=S basis,

@@ -425,6 +425,8 @@ with Q the shortest image of the exciton momentum; `BSE_CENTER_GRAD` applies
 to the Q=0 kernels only. For `DFT=W` the path is intentionally rejected when the companion
 `seedname_wsvec.dat` is present: Wannier90 `use_ws_distance` requires its
 additional Wigner-Seitz correction, which has not yet been implemented.
+The positions of `seedname_r.dat` are divided by the degeneracy of each lattice vector, taken from the Hamiltonian file
+(before 2026-12-30 they were not).
 `BSE_CENTER_FILE` is resolved from the run directory, and all MPI ranks must be
 able to read it.
 
@@ -484,6 +486,12 @@ leaves the eigenvectors, and so the interband dipoles and the oscillator
 strengths, as they are.
 The Berry curvature (`BERRY`, `BERRY_BZ`) is a property of the eigenvectors and
 does not use the scissor either.
+
+`BERRY_BZ= T` also writes `chern_number.dat`: the Chern number of the occupied bands on each plane of two reciprocal
+vectors with more than one k point (in 3D, averaged over the third one), from the link variables of Fukui, Hatsugai and
+Suzuki (J. Phys. Soc. Jpn. 74, 1674 (2005)). It is an integer when the number of occupied bands is the same at every k point
+(otherwise it is not computed) and does not need `BSE_CENTER_FILE`. The last column should be well below 1: if it is not, use a
+denser mesh. It needs the Monkhorst-Pack mesh. In a `NP` model it is the number of one spin; it is zero with time-reversal symmetry.
 
 Anisotropic 3D screening for the BSE
 -----------------------------------
@@ -1676,6 +1684,8 @@ polarized and with spin-orbit coupling, in the `DFT=S` and `DFT=W` layouts.
 `make test-transport` (numpy) does the same for `BOLTZ= T`: transport distribution function, conductivity, Seebeck
 coefficient, electronic thermal conductivity, power factor and ZT with `KappaL_X/Y/Z=`. The thermal conductivity written, and
 used in ZT, is the one at zero electric field (without the subtraction of `T sigma S^2`).
+
+`make test-berry` (numpy) does the same for `BERRY= T` and `BERRY_BZ= T` with a position matrix, and for the Chern number.
 
 Tight-binding file layout (`DFT=S`)
 -----------------------------------

@@ -22,7 +22,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	use input_variables, only: bse_sym_average
 	use sym_model, only: sym_centres,sym_prepare,sym_share,sym_open_log,sym_state,sym_advice
 	use bse_symmetry
-	use bse_q_optics, only: rmn_data, rmn_read, rmn_destroy, rmn_centers, &
+	use bse_q_optics, only: rmn_data, rmn_read, rmn_destroy, rmn_degeneracy, rmn_centers, &
 		center_phase_build, rmn_apply_q0_optical_correction, rmn_dfts_dipoles
 	use bse_run_record, only: run_record, record_build, record_check_file, record_append
 	use bse_formfactor, only: ff_data, ff_read, ff_destroy, ff_setup_check, ff_mesh_check, &
@@ -356,6 +356,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			write(*,*) 'Wannier position matrix basis:',rmn%num_wann,' Hamiltonian basis:',w90basis
 			stop 'Incompatible Wannier position and Hamiltonian bases'
 		end if
+		call rmn_degeneracy(rmn,nvec,rvec,rlat,ffactor)
 		if (use_center_phase) then
 			call rmn_centers(rmn,wannier_centers,rmn_ok,rmn_message)
 			if (.not. rmn_ok) then

@@ -2,6 +2,7 @@
 module berry_position
 	use bse_q_optics
 	use basis_set_subs, only: basis_t
+	use hamiltonian_input_variables, only: ffactor
 	implicit none
 contains
 
@@ -45,6 +46,7 @@ subroutine berry_position_table(dft,filename,basis,w90basis,nvec,rvec,rlat,ovp,t
 		write(*,*) trim(message)
 		stop 'Unable to read BSE_CENTER_FILE'
 	end if
+	call rmn_degeneracy(rmn,nvec,rvec,rlat,ffactor)
 
 	if (dft .eq. "S") then
 		tau = basis%pos
@@ -72,6 +74,87 @@ subroutine berry_position_table(dft,filename,basis,w90basis,nvec,rvec,rlat,ovp,t
 	call rmn_destroy(rmn)
 
 end subroutine berry_position_table
+
+! Chern numbers of the occupied bands on the full mesh of monhkhorst_pack, from the link variables of Fukui, Hatsugai and
+! Suzuki (J. Phys. Soc. Jpn. 74, 1674 (2005)): integers on any mesh with a gap at every k point, without the position matrix.
+! One number per plane of two reciprocal vectors with more than one point, averaged over the third one.
+! occ(basis,band,k) are the occupied states, with the phase convention exp(ik.R): periodic in k.
+subroutine berry_chern(filename,dft,ngrid,nk,nocp,w90basis,nvec,rvec,ovp,kpts,occ)
+	use mpi_kdist
+
+	character(len=*),intent(in) :: filename
+	character(len=1),intent(in) :: dft
+	integer,intent(in) :: ngrid(3),nk,nocp,w90basis,nvec
+	real,dimension(nvec,3),intent(in) :: rvec
+	real,dimension(nvec,w90basis,w90basis),intent(in) :: ovp
+	real,dimension(nk,3),intent(in) :: kpts
+	complex,dimension(w90basis,nocp,nk),intent(in) :: occ
+
+	real(kind=8),parameter :: pi=acos(-1.d0)
+	real(kind=8) :: link(3,nk),flux,total,largest
+	complex :: m(nocp,nocp),bra(w90basis,nocp),d
+	complex,allocatable :: s(:,:)
+	integer :: ipiv(nocp),next(3,nk),i,j,l,k,a,b,n,info,kfirst,klast
+
+	k=0
+	do i=0,ngrid(1)-1
+		do j=0,ngrid(2)-1
+			do l=0,ngrid(3)-1
+				k=k+1
+				next(1,k)=(mod(i+1,ngrid(1))*ngrid(2)+j)*ngrid(3)+l+1
+				next(2,k)=(i*ngrid(2)+mod(j+1,ngrid(2)))*ngrid(3)+l+1
+				next(3,k)=(i*ngrid(2)+j)*ngrid(3)+mod(l+1,ngrid(3))+1
+			end do
+		end do
+	end do
+
+	! phase of det <u_m(k)|u_n(k+b_a/n_a)>
+	link=0.d0
+	call kdist_range(nk,kfirst,klast)
+	!$omp parallel do default(shared) private(k,a,n,m,bra,d,s,ipiv,info)
+	do k=kfirst,klast
+		bra=occ(:,:,k)
+		if (dft .eq. "S") then
+			allocate(s(w90basis,w90basis))
+			call overlap(w90basis,nvec,rvec,ovp,kpts(k,1),kpts(k,2),kpts(k,3),s)
+			bra=matmul(s,bra)
+			deallocate(s)
+		end if
+		do a=1,3
+			m=matmul(conjg(transpose(bra)),occ(:,:,next(a,k)))
+			call cgetrf(nocp,nocp,m,nocp,ipiv,info)
+			d=cmplx(1.0,0.0)
+			do n=1,nocp
+				if (abs(m(n,n)) .gt. 0.0) d=d*m(n,n)/abs(m(n,n))
+				if (ipiv(n) .ne. n) d=-d
+			end do
+			link(a,k)=atan2(aimag(d),real(d))
+		end do
+	end do
+	!$omp end parallel do
+	call kdist_sum_d(link,size(link))
+
+	if (.not. kdist_root()) return
+	open(unit=301,file=filename,status='unknown')
+	write(301,'(A)') '# Chern number of the occupied bands (NP: of one spin), averaged over the third direction'
+	write(301,'(A)') '# plane, Chern number, largest phase of a mesh cell / pi (close to 1: use a denser mesh)'
+	do l=3,1,-1
+		a=mod(l,3)+1
+		b=mod(a,3)+1
+		if (ngrid(a) .lt. 2 .or. ngrid(b) .lt. 2) cycle
+		total=0.d0
+		largest=0.d0
+		do k=1,nk
+			flux=link(a,k)+link(b,next(a,k))-link(a,next(b,k))-link(b,k)
+			flux=flux-2.d0*pi*anint(flux/(2.d0*pi))
+			total=total-flux
+			largest=max(largest,abs(flux))
+		end do
+		write(301,'(2(A,I0),2F12.5)') 'b',a,'-b',b,total/(2.d0*pi*ngrid(l)),largest/pi
+	end do
+	close(301)
+
+end subroutine berry_chern
 
 end module berry_position
 

@@ -102,7 +102,7 @@ $(filter-out $(INPUT_MODULE_OBJ),$(MODULE_OBJECTS)): $(INPUT_MODULE_OBJ)
 
 $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(BUILD_DIR)/subroutines/bse_q_optics.o $(BUILD_DIR)/subroutines/bse_eph_subs.o
 $(BUILD_DIR)/subprograms/bse_solver-tool-diel-temp.o: $(BUILD_DIR)/subroutines/bse_eph_subs.o
-$(BUILD_DIR)/subroutines/berry_curvature_subs.o: $(BUILD_DIR)/subroutines/bse_q_optics.o
+$(BUILD_DIR)/subroutines/berry_curvature_subs.o: $(BUILD_DIR)/subroutines/bse_q_optics.o $(BUILD_DIR)/subroutines/mpi_kdist.o
 $(BUILD_DIR)/subprograms/berry_curvature_bz-tool.o $(BUILD_DIR)/subprograms/berry_curvature_kpath-tool.o: $(BUILD_DIR)/subroutines/berry_curvature_subs.o
 $(BUILD_DIR)/subroutines/bse_subs.o: $(BUILD_DIR)/subroutines/bse_q_optics.o
 $(BUILD_DIR)/subroutines/bse_subs.o $(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(BUILD_DIR)/subroutines/bse_fastkernel.o
@@ -370,6 +370,11 @@ test-electronic: $(MAIN_EXEC)
 .PHONY: test-transport
 test-transport: $(MAIN_EXEC)
 	$(PYTHON) tests/test_transport_app.py $(MAIN_EXEC)
+
+# Berry curvature and Chern number against numpy
+.PHONY: test-berry
+test-berry: $(MAIN_EXEC)
+	$(PYTHON) tests/test_berry_app.py $(MAIN_EXEC)
 
 .PHONY: test-symmetry test-sym-models test-sym-full test-bse-sym
 test-sym-models:

@@ -30,7 +30,7 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 
 	real,allocatable,dimension(:,:) :: eigvf
 
-	complex,allocatable,dimension(:,:,:) :: vector
+	complex,allocatable,dimension(:,:,:) :: vector,occ
 
 	complex ::bxy,bxz,byz
 	real,parameter :: gammas= 1.0E-37
@@ -166,6 +166,7 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 	noscs = 0.0
 
 	allocate(nocpk(ngkpt))
+	nocpk = 0
 
 	!$omp parallel do default(shared) private(i,k,autovetores,eigv)
 	do i=kfirst,klast
@@ -218,6 +219,24 @@ subroutine berrycurvbz(nthreads,dft,outputfolder,params,sme,ngrid,mshift,nocpf,f
 	!$omp end parallel do
 
 	!termino definicao kpath
+
+	call kdist_sum_i(nocpk,ngkpt)
+	if (meshgen .ne. "2DHEX" .and. meshgen .ne. "2DRET") then
+		if (minval(nocpk) .eq. maxval(nocpk) .and. nocpk(1) .gt. 0) then
+			allocate(occ(w90basis,nocpk(1),ngkpt))
+			occ = 0.0
+			do i=kfirst,klast
+				occ(:,:,i) = transpose(vector(i,1:nocpk(1),:))
+			end do
+			do i=1,ngkpt
+				call kdist_sum_c(occ(1,1,i),size(occ,1)*size(occ,2))
+			end do
+			call berry_chern(trim(outputfolder)//"chern_number.dat",dft,ngrid,ngkpt,nocpk(1),w90basis,nvec,rvec,ovp,kpts,occ)
+			deallocate(occ)
+		else if (root) then
+			write(*,*) 'Chern number not computed: the number of occupied bands is zero or changes with k.'
+		end if
+	end if
 
 	allocate(output(ngkpt,6))
 	

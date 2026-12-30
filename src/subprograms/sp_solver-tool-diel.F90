@@ -10,7 +10,7 @@ subroutine spoptics(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	use hamiltonian_input_variables
 	use input_variables, only: basisset, bsecenterfile
 	use basis_set_subs, only: basis_t, basis_set_read
-	use bse_q_optics, only: rmn_data, rmn_center_setup, rmn_destroy, rmn_dfts_dipoles, &
+	use bse_q_optics, only: rmn_data, rmn_center_setup, rmn_destroy, rmn_degeneracy, rmn_dfts_dipoles, &
 		rmn_apply_q0_optical_correction
 
 	implicit none
@@ -341,6 +341,7 @@ subroutine spoptics(nthreads,dft,outputfolder,ngrid,nc,nv, &
 	use_dmat = dft .eq. "S" .and. use_rmn
 	if (use_rmn) then
 		call rmn_center_setup(trim(bsecenterfile),dft,w90basis,rmn,rmn_ok,rmn_message)
+		if (rmn_ok) call rmn_degeneracy(rmn,nvec,rvec,rlat,ffactor)
 		if (rmn_ok .and. use_dmat) then
 			allocate(dmat(nvec,w90basis,w90basis,3))
 			call rmn_dfts_dipoles(rmn,w90basis,nvec,rvec,rlat,ovp,tau,dmat,rmn_ok,rmn_message)
