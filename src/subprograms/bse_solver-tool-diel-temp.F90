@@ -1,8 +1,3 @@
-#ifdef ELPA
-#ifndef ELPA_API_VERSION
-#define ELPA_API_VERSION 20211125
-#endif
-#endif
 
 subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		     ebse0,ebsef,numbse,sme,ktol,params,kpaths,kpathsbse,orbw,ediel, &
@@ -14,6 +9,7 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 #ifdef ELPA
 	use elpa
+	use bse_elpa, only: elpa_start,elpa_stop,elpa_check
 #endif
 	use omp_lib
 	use hamiltonian_input_variables
@@ -1216,44 +1212,10 @@ subroutine bsesolvertemp(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 			! spectrum bounds and trace of the Hamiltonian, to check what ELPA returns
 			call bse_elpa_bounds(dimbse,hbse_dist,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,elpa_emin,elpa_emax,elpa_trace,MPIError)
 
-			elpa_status = elpa_init(ELPA_API_VERSION)
-			call elpa_check(elpa_status, 'elpa_init', MPI_COMM_WORLD)
-			elpa_instance => elpa_allocate(elpa_status)
-			call elpa_check(elpa_status, 'elpa_allocate', MPI_COMM_WORLD)
-
-			call elpa_instance%set('na', dimbse, elpa_status)
-			call elpa_check(elpa_status, 'set na', MPI_COMM_WORLD)
-			call elpa_instance%set('nev', nstates, elpa_status)
-			call elpa_check(elpa_status, 'set nev', MPI_COMM_WORLD)
-			call elpa_instance%set('local_nrows', locr, elpa_status)
-			call elpa_check(elpa_status, 'set local_nrows', MPI_COMM_WORLD)
-			call elpa_instance%set('local_ncols', locc, elpa_status)
-			call elpa_check(elpa_status, 'set local_ncols', MPI_COMM_WORLD)
-			call elpa_instance%set('nblk', mb, elpa_status)
-			call elpa_check(elpa_status, 'set nblk', MPI_COMM_WORLD)
-			call elpa_instance%set('mpi_comm_parent', MPI_COMM_WORLD, elpa_status)
-			call elpa_check(elpa_status, 'set mpi_comm_parent', MPI_COMM_WORLD)
-			call elpa_instance%set('process_row', myrow, elpa_status)
-			call elpa_check(elpa_status, 'set process_row', MPI_COMM_WORLD)
-			call elpa_instance%set('process_col', mycol, elpa_status)
-			call elpa_check(elpa_status, 'set process_col', MPI_COMM_WORLD)
-			call elpa_instance%set('omp_threads', nthreads, elpa_status)
-			call elpa_check(elpa_status, 'set omp_threads', MPI_COMM_WORLD)
-			elpa_status = elpa_instance%setup()
-			call elpa_check(elpa_status, 'elpa setup', MPI_COMM_WORLD)
-			if (elpa_stage == 2) then
-				call elpa_instance%set('solver', ELPA_SOLVER_2STAGE, elpa_status)
-				call elpa_check(elpa_status, 'set ELPA 2-stage solver', MPI_COMM_WORLD)
-			else
-				call elpa_instance%set('solver', ELPA_SOLVER_1STAGE, elpa_status)
-				call elpa_check(elpa_status, 'set ELPA 1-stage solver', MPI_COMM_WORLD)
-			end if
+			call elpa_start(elpa_instance,dimbse,nstates,locr,locc,mb,myrow,mycol,nthreads,elpa_stage)
 			call elpa_instance%eigenvectors(hbse_dist, W, elpa_eigenvectors, elpa_status)
 			call elpa_check(elpa_status, 'ELPA eigenvectors', MPI_COMM_WORLD)
-			call elpa_deallocate(elpa_instance, elpa_status)
-			call elpa_check(elpa_status, 'elpa_deallocate', MPI_COMM_WORLD)
-			call elpa_uninit(elpa_status)
-			call elpa_check(elpa_status, 'elpa_uninit', MPI_COMM_WORLD)
+			call elpa_stop(elpa_instance)
 			call bse_elpa_verify(dimbse,nstates,W,elpa_emin,elpa_emax,elpa_trace,Node,elpa_good)
 			! every rank decides alike, and none aborts before rank 0 has written (and flushed) the reason: an abort of
 			! another rank kills it with the message still in its buffer

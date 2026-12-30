@@ -213,6 +213,10 @@ def main():
             routine = {'cheev': 'SSYEV', 'cheevd': 'SSYEVD', 'cheevr': 'SSYEVR', 'cheevx': 'SSYEVX'}[algo]
             assert re.search(rf'Eigensolver: {routine} \(real symmetric', log), (algo, tag, 'solver named in the log')
             assert 'SYMMETRY OF THE SYSTEM' in log and 'Point group:' in log, (algo, tag, 'symmetry section of the log')
+        for algo in ('cheevr', 'cheevx'):
+            table, _ = run(f'real-{algo}-n20-{tag}', mesh, algo, 1, True, extra={'BSE_NSTATES': 20})
+            compare(table, reference, f'BSE_REAL {algo} {tag} BSE_NSTATES=20', lowest=True)
+            assert len(table) == 20, (algo, tag, 'BSE_NSTATES')
         if mpiexec:
             for ranks in sorted({2, args.ranks}):
                 table, log = run(f'real-scalapack-r{ranks}-{tag}', mesh, 'cheev', ranks, True)

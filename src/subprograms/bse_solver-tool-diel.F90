@@ -1,10 +1,4 @@
 
-#ifdef ELPA
-#ifndef ELPA_API_VERSION
-#define ELPA_API_VERSION 20211125
-#endif
-#endif
-
 subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 		     ebse0,ebsef,numbse,sme,ktol,params,kpaths,kpathsbse,orbw,ediel, &
 		     exc,mshift,coultype,ez,w1,r0,lc,rk,meshtype,bsewf,excwf0,excwff,&
@@ -16,12 +10,14 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 #endif
 #ifdef ELPA
 	use elpa
+	use bse_elpa, only: elpa_start,elpa_stop,elpa_check
 #endif
 	use omp_lib
 	use hamiltonian_input_variables
 	use input_variables, only: basisset, bsecenterfile, bsecentgrad, bseff, bsefffile, bseffexch, bseffecut, sysdim, bse_qfold, bse_nstates, bse_real, &
 		bse_eph_file, bse_eph_eta, bse_eph_temp, tpv_layers, tpv_layersep, tpv_thickness
 	use bse_realbasis
+	use sym_lapack, only: real_eigensystem
 	use bse_tables
 	use input_variables, only: bse_sym_average
 	use sym_model, only: sym_centres,sym_prepare,sym_share,sym_open_log,sym_state,sym_advice
@@ -138,8 +134,6 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
 	!definicoes diagonalizacao 
 	INTEGER   ::       ifail
-	integer,allocatable,dimension(:) :: ifailx
-	real,parameter :: ABSTOL=1.0e-6
 	INTEGER  ::        INFO
 	real,allocatable,dimension(:) :: W,RWORK
 		COMPLEX,allocatable,dimension(:,:) :: hbse,hbse_dist,hbse_eigenvectors
@@ -147,8 +141,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
         INTEGER :: LWMAX
    	INTEGER :: LWORK
-	INTEGER :: LIWORK, LRWORK
-	INTEGER,allocatable,dimension(:) :: IWORK
+	INTEGER :: LRWORK
         complex,allocatable,dimension (:) :: WORK
 
 #ifdef ELPA
@@ -158,13 +151,6 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	real(kind=8) :: elpa_emin,elpa_emax,elpa_trace
 	logical :: elpa_good
 #endif
-
-        !zheevr definitions
-        real :: VL,VU
-        integer :: IL,IU,M
-        COMPLEX,allocatable,dimension(:,:) :: Z
-        integer :: LDZ
-        integer,allocatable,dimension(:) :: ISUPPZ
 
 	!modificacoes versao 2.1
 
@@ -237,7 +223,7 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 	real(kind=8) :: symtol,symclu
 	integer :: symerr
 	real,allocatable,dimension(:,:) :: hbse_r,hbse_dist_r,hbse_eigenvectors_r,Zr
-	real,allocatable,dimension(:) :: WORKr
+	real,allocatable,dimension(:) :: WORKr,Wr
 	character(len=8) :: bse_eigname
 	real,allocatable,dimension(:,:) :: hv_re,hv_im
 	real,allocatable,dimension(:) :: rb_rvec,rb_w
@@ -1621,100 +1607,22 @@ subroutine bsesolver(nthreads,outputfolder,calcparms,ngrid,nc,nv,numdos, &
 
     if (use_real) then
 		if (Nodes == 1) then
-			select case (bsealgo)
-			case ("cheev")
-				LWORK = -1
-				allocate(WORKr(1))
-				CALL SSYEV('Vectors','U',dimbse,hbse_r,dimbse,W,WORKr,LWORK,INFO)
-				LWORK = rb_lwork(WORKr(1),max(1_8,3_8*dimbse-1_8))
-				if (LWORK < 0) then
-					write(*,*) 'SSYEV needs a workspace that does not fit an INTEGER(4): use BSE_ALGO= elpa1 or run with MPI ranks'
-					stop
-				end if
-				deallocate(WORKr)
-				allocate(WORKr(LWORK))
-				CALL SSYEV('Vectors','U',dimbse,hbse_r,dimbse,W,WORKr,LWORK,INFO)
-				if (INFO .ne. 0) then
-					write(*,*) 'The algorithm failed to compute eigenvalues (SSYEV, INFO =',INFO,')'
-					stop
-				end if
-				deallocate(WORKr)
-			case ("cheevd")
-				LWORK = -1
-				LIWORK = -1
-				allocate(WORKr(1),IWORK(1))
-				CALL SSYEVD('Vectors','U',dimbse,hbse_r,dimbse,W,WORKr,LWORK,IWORK,LIWORK,INFO)
-				! documented minimum for 'Vectors': 1+6N+2N**2 and 3+5N; the query returns the first in a REAL (see rb_lwork)
-				LWORK = rb_lwork(WORKr(1),1_8+6_8*dimbse+2_8*dimbse*dimbse)
-				LIWORK = max(1,IWORK(1),3+5*dimbse)
-				if (LWORK < 0) then
-					write(*,*) 'SSYEVD needs a workspace that does not fit an INTEGER(4) (N > 32766): use BSE_ALGO= elpa1 or run with MPI ranks'
-					stop
-				end if
-				deallocate(WORKr,IWORK)
-				allocate(WORKr(LWORK),IWORK(LIWORK))
-				CALL SSYEVD('Vectors','U',dimbse,hbse_r,dimbse,W,WORKr,LWORK,IWORK,LIWORK,INFO)
-				if (INFO .ne. 0) then
-					write(*,*) 'The algorithm failed to compute eigenvalues (SSYEVD, INFO =',INFO,')'
-					stop
-				end if
-				if (W(dimbse) .eq. 0) then
-					write(*,*) 'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
-					stop
-				end if
-				deallocate(WORKr,IWORK)
-			case ("cheevr")
-				LWORK = -1
-				LIWORK = -1
-				allocate(WORKr(1),IWORK(1),ISUPPZ(2*dimbse),Zr(dimbse,dimbse))
-				CALL SSYEVR('Vectors','A','U',dimbse,hbse_r,dimbse,VL,VU,IL,IU,ABSTOL,M,W,Zr,dimbse,ISUPPZ,WORKr,LWORK,IWORK,LIWORK,INFO)
-				LWORK = rb_lwork(WORKr(1),26_8*dimbse)
-				LIWORK = max(1,IWORK(1),10*dimbse)
-				if (LWORK < 0) then
-					write(*,*) 'SSYEVR needs a workspace that does not fit an INTEGER(4): use BSE_ALGO= elpa1 or run with MPI ranks'
-					stop
-				end if
-				deallocate(WORKr,IWORK)
-				allocate(WORKr(LWORK),IWORK(LIWORK))
-				CALL SSYEVR('Vectors','A','U',dimbse,hbse_r,dimbse,VL,VU,IL,IU,ABSTOL,M,W,Zr,dimbse,ISUPPZ,WORKr,LWORK,IWORK,LIWORK,INFO)
-				if (INFO .ne. 0) then
-					write(*,*) 'The algorithm failed to compute eigenvalues (SSYEVR, INFO =',INFO,')'
-					stop
-				end if
-				if (W(dimbse) .eq. 0) then
-					write(*,*) 'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
-					stop
-				end if
-				hbse_r = Zr
-				deallocate(WORKr,IWORK,ISUPPZ,Zr)
-			case ("cheevx")
-				LWORK = -1
-				allocate(WORKr(1),IWORK(5*dimbse),ifailx(dimbse),Zr(dimbse,dimbse))
-				CALL SSYEVX('Vectors','A','U',dimbse,hbse_r,dimbse,VL,VU,IL,IU,ABSTOL,M,W,Zr,dimbse,WORKr,LWORK,IWORK,ifailx,INFO)
-				LWORK = rb_lwork(WORKr(1),8_8*dimbse)
-				if (LWORK < 0) then
-					write(*,*) 'SSYEVX needs a workspace that does not fit an INTEGER(4): use BSE_ALGO= elpa1 or run with MPI ranks'
-					stop
-				end if
-				deallocate(WORKr)
-				allocate(WORKr(LWORK))
-				CALL SSYEVX('Vectors','A','U',dimbse,hbse_r,dimbse,VL,VU,IL,IU,ABSTOL,M,W,Zr,dimbse,WORKr,LWORK,IWORK,ifailx,INFO)
-				if (INFO .ne. 0) then
-					write(*,*) 'The algorithm failed to compute eigenvalues (SSYEVX, INFO =',INFO,')'
-					stop
-				end if
-				if (W(dimbse) .eq. 0) then
-					write(*,*) 'The algorithm failed to compute eigenvalues. Change BSE_ALGO to cheev'
-					stop
-				end if
-				hbse_r = Zr
-				deallocate(WORKr,IWORK,ifailx,Zr)
-			end select
+			! the nstates lowest eigenpairs come back in arrays of their own; the other states are zero, as with ELPA
+			call real_eigensystem(bsealgo,hbse_r,nstates,.true.,Wr)
+			W = 0.0
+			W(1:nstates) = Wr(1:nstates)
+			deallocate(Wr)
+			if (nstates < dimbse) then
+				allocate(Zr(dimbse,dimbse))
+				Zr(:,1:nstates) = hbse_r(:,1:nstates)
+				Zr(:,nstates+1:) = 0.0
+				call move_alloc(Zr,hbse_r)
+			end if
 		else
 #ifdef MPI
 #ifdef ELPA
 			if (use_elpa) then
-allocate(elpa_eigenvectors_r(lld,max(1,locc)),stat=erro)
+			allocate(elpa_eigenvectors_r(lld,max(1,locc)),stat=erro)
 			if (erro /= 0) then
 				write(*,*) 'Could not allocate ELPA eigenvector storage'
 				call MPI_ABORT(MPI_COMM_WORLD, 1, MPIError)
@@ -1725,44 +1633,10 @@ allocate(elpa_eigenvectors_r(lld,max(1,locc)),stat=erro)
 			! spectrum bounds and trace of the Hamiltonian, to check what ELPA returns
 			call bse_elpa_bounds_real(dimbse,hbse_dist_r,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,elpa_emin,elpa_emax,elpa_trace,MPIError)
 
-			elpa_status = elpa_init(ELPA_API_VERSION)
-			call elpa_check(elpa_status, 'elpa_init', MPI_COMM_WORLD)
-			elpa_instance => elpa_allocate(elpa_status)
-			call elpa_check(elpa_status, 'elpa_allocate', MPI_COMM_WORLD)
-
-			call elpa_instance%set('na', dimbse, elpa_status)
-			call elpa_check(elpa_status, 'set na', MPI_COMM_WORLD)
-			call elpa_instance%set('nev', nstates, elpa_status)
-			call elpa_check(elpa_status, 'set nev', MPI_COMM_WORLD)
-			call elpa_instance%set('local_nrows', locr, elpa_status)
-			call elpa_check(elpa_status, 'set local_nrows', MPI_COMM_WORLD)
-			call elpa_instance%set('local_ncols', locc, elpa_status)
-			call elpa_check(elpa_status, 'set local_ncols', MPI_COMM_WORLD)
-			call elpa_instance%set('nblk', mb, elpa_status)
-			call elpa_check(elpa_status, 'set nblk', MPI_COMM_WORLD)
-			call elpa_instance%set('mpi_comm_parent', MPI_COMM_WORLD, elpa_status)
-			call elpa_check(elpa_status, 'set mpi_comm_parent', MPI_COMM_WORLD)
-			call elpa_instance%set('process_row', myrow, elpa_status)
-			call elpa_check(elpa_status, 'set process_row', MPI_COMM_WORLD)
-			call elpa_instance%set('process_col', mycol, elpa_status)
-			call elpa_check(elpa_status, 'set process_col', MPI_COMM_WORLD)
-			call elpa_instance%set('omp_threads', nthreads, elpa_status)
-			call elpa_check(elpa_status, 'set omp_threads', MPI_COMM_WORLD)
-			elpa_status = elpa_instance%setup()
-			call elpa_check(elpa_status, 'elpa setup', MPI_COMM_WORLD)
-			if (elpa_stage == 2) then
-				call elpa_instance%set('solver', ELPA_SOLVER_2STAGE, elpa_status)
-				call elpa_check(elpa_status, 'set ELPA 2-stage solver', MPI_COMM_WORLD)
-			else
-				call elpa_instance%set('solver', ELPA_SOLVER_1STAGE, elpa_status)
-				call elpa_check(elpa_status, 'set ELPA 1-stage solver', MPI_COMM_WORLD)
-			end if
+			call elpa_start(elpa_instance,dimbse,nstates,locr,locc,mb,myrow,mycol,nthreads,elpa_stage)
 			call elpa_instance%eigenvectors(hbse_dist_r, W, elpa_eigenvectors_r, elpa_status)
 			call elpa_check(elpa_status, 'ELPA eigenvectors', MPI_COMM_WORLD)
-			call elpa_deallocate(elpa_instance, elpa_status)
-			call elpa_check(elpa_status, 'elpa_deallocate', MPI_COMM_WORLD)
-			call elpa_uninit(elpa_status)
-			call elpa_check(elpa_status, 'elpa_uninit', MPI_COMM_WORLD)
+			call elpa_stop(elpa_instance)
 			call bse_elpa_verify(dimbse,nstates,W,elpa_emin,elpa_emax,elpa_trace,Node,elpa_good)
 			! every rank decides alike, and none aborts before rank 0 has written (and flushed) the reason: an abort of
 			! another rank kills it with the message still in its buffer
@@ -1850,44 +1724,10 @@ allocate(elpa_eigenvectors_r(lld,max(1,locc)),stat=erro)
 			! spectrum bounds and trace of the Hamiltonian, to check what ELPA returns
 			call bse_elpa_bounds(dimbse,hbse_dist,lld,locr,locc,mb,nb,myrow,mycol,nprow,npcol,elpa_emin,elpa_emax,elpa_trace,MPIError)
 
-			elpa_status = elpa_init(ELPA_API_VERSION)
-			call elpa_check(elpa_status, 'elpa_init', MPI_COMM_WORLD)
-			elpa_instance => elpa_allocate(elpa_status)
-			call elpa_check(elpa_status, 'elpa_allocate', MPI_COMM_WORLD)
-
-			call elpa_instance%set('na', dimbse, elpa_status)
-			call elpa_check(elpa_status, 'set na', MPI_COMM_WORLD)
-			call elpa_instance%set('nev', nstates, elpa_status)
-			call elpa_check(elpa_status, 'set nev', MPI_COMM_WORLD)
-			call elpa_instance%set('local_nrows', locr, elpa_status)
-			call elpa_check(elpa_status, 'set local_nrows', MPI_COMM_WORLD)
-			call elpa_instance%set('local_ncols', locc, elpa_status)
-			call elpa_check(elpa_status, 'set local_ncols', MPI_COMM_WORLD)
-			call elpa_instance%set('nblk', mb, elpa_status)
-			call elpa_check(elpa_status, 'set nblk', MPI_COMM_WORLD)
-			call elpa_instance%set('mpi_comm_parent', MPI_COMM_WORLD, elpa_status)
-			call elpa_check(elpa_status, 'set mpi_comm_parent', MPI_COMM_WORLD)
-			call elpa_instance%set('process_row', myrow, elpa_status)
-			call elpa_check(elpa_status, 'set process_row', MPI_COMM_WORLD)
-			call elpa_instance%set('process_col', mycol, elpa_status)
-			call elpa_check(elpa_status, 'set process_col', MPI_COMM_WORLD)
-			call elpa_instance%set('omp_threads', nthreads, elpa_status)
-			call elpa_check(elpa_status, 'set omp_threads', MPI_COMM_WORLD)
-			elpa_status = elpa_instance%setup()
-			call elpa_check(elpa_status, 'elpa setup', MPI_COMM_WORLD)
-			if (elpa_stage == 2) then
-				call elpa_instance%set('solver', ELPA_SOLVER_2STAGE, elpa_status)
-				call elpa_check(elpa_status, 'set ELPA 2-stage solver', MPI_COMM_WORLD)
-			else
-				call elpa_instance%set('solver', ELPA_SOLVER_1STAGE, elpa_status)
-				call elpa_check(elpa_status, 'set ELPA 1-stage solver', MPI_COMM_WORLD)
-			end if
+			call elpa_start(elpa_instance,dimbse,nstates,locr,locc,mb,myrow,mycol,nthreads,elpa_stage)
 			call elpa_instance%eigenvectors(hbse_dist, W, elpa_eigenvectors, elpa_status)
 			call elpa_check(elpa_status, 'ELPA eigenvectors', MPI_COMM_WORLD)
-			call elpa_deallocate(elpa_instance, elpa_status)
-			call elpa_check(elpa_status, 'elpa_deallocate', MPI_COMM_WORLD)
-			call elpa_uninit(elpa_status)
-			call elpa_check(elpa_status, 'elpa_uninit', MPI_COMM_WORLD)
+			call elpa_stop(elpa_instance)
 			call bse_elpa_verify(dimbse,nstates,W,elpa_emin,elpa_emax,elpa_trace,Node,elpa_good)
 			! every rank decides alike, and none aborts before rank 0 has written (and flushed) the reason: an abort of
 			! another rank kills it with the message still in its buffer
@@ -2448,23 +2288,3 @@ contains
 
 end subroutine bsesolver
 
-#ifdef MPI
-#ifdef ELPA
-subroutine elpa_check(status, operation, comm)
-	use mpi
-	use elpa
-
-	implicit none
-
-	integer, intent(in) :: status, comm
-	character(len=*), intent(in) :: operation
-	integer :: mpi_ierr
-
-	if (status /= ELPA_OK) then
-		write(*,*) 'ELPA failed during ', trim(operation), '; status = ', status
-		call MPI_ABORT(comm, 1, mpi_ierr)
-		stop
-	end if
-end subroutine elpa_check
-#endif
-#endif

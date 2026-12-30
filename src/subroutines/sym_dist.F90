@@ -230,11 +230,9 @@ contains
 	end subroutine
 
 #ifdef ELPA
-#ifndef ELPA_API_VERSION
-#define ELPA_API_VERSION 20211125
-#endif
 	subroutine elpa_solve(g,z,vectors)
 		use elpa
+		use bse_elpa, only: elpa_start,elpa_stop,elpa_check
 		type(process_grid),intent(in) :: g
 		type(pg_block),intent(inout) :: z
 		logical,intent(in) :: vectors
@@ -251,22 +249,7 @@ contains
 			call bse_elpa_bounds(z%n,z%h,z%nr,z%nr,z%nc,tile,tile,g%myrow,g%mycol,g%nprow,g%npcol, &
 				emin,emax,trace,ierr)
 		end if
-		status=elpa_init(ELPA_API_VERSION)
-		call elpa_check(status,'elpa_init',MPI_COMM_WORLD)
-		solver=>elpa_allocate(status)
-		call elpa_check(status,'elpa_allocate',MPI_COMM_WORLD)
-		call set_int('na',z%n)
-		call set_int('nev',z%nev)
-		call set_int('local_nrows',z%nr)
-		call set_int('local_ncols',z%nc)
-		call set_int('nblk',tile)
-		call set_int('mpi_comm_parent',MPI_COMM_WORLD)
-		call set_int('process_row',g%myrow)
-		call set_int('process_col',g%mycol)
-		call set_int('omp_threads',nthreads)
-		status=solver%setup()
-		call elpa_check(status,'ELPA block setup',MPI_COMM_WORLD)
-		call set_int('solver',merge(ELPA_SOLVER_2STAGE,ELPA_SOLVER_1STAGE,z%stage==2))
+		call elpa_start(solver,z%n,z%nev,z%nr,z%nc,tile,g%myrow,g%mycol,nthreads,z%stage)
 		if (z%real_form) then
 			if (vectors) then
 				allocate(qr(z%nr,z%nc))
@@ -287,20 +270,10 @@ contains
 			if (vectors) call move_alloc(q,z%h)
 		end if
 		call elpa_check(status,'ELPA block solve',MPI_COMM_WORLD)
-		call elpa_deallocate(solver,status)
-		call elpa_check(status,'elpa_deallocate',MPI_COMM_WORLD)
-		call elpa_uninit(status)
-		call elpa_check(status,'elpa_uninit',MPI_COMM_WORLD)
+		call elpa_stop(solver)
 		call bse_elpa_verify(z%n,z%nev,z%energy,emin,emax,trace,g%rank,ok)
 		call MPI_Allreduce(MPI_IN_PLACE,ok,1,MPI_LOGICAL,MPI_LAND,MPI_COMM_WORLD,ierr)
 		if (.not.ok) call sym_fail('ELPA block verification failed')
-	contains
-		subroutine set_int(key,value)
-			character(*),intent(in) :: key
-			integer,intent(in) :: value
-			call solver%set(key,value,status)
-			call elpa_check(status,'ELPA set '//key,MPI_COMM_WORLD)
-		end subroutine
 	end subroutine
 #endif
 #endif

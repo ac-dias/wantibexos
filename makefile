@@ -19,6 +19,7 @@ L_FLAGS  := $(SPGLIB_FCFLAGS) $(OMP) $(LIBS) $(SPGLIB_LDFLAGS) $(COND) $(EXTRA) 
 
 SUBROUTINE_NAMES := \
     basis_set_subs \
+    bse_elpa \
     berry_curvature_subs \
     boltzmann_subs \
     bse_run_record \
@@ -132,6 +133,8 @@ $(SYM_OBJ)/sym_model.o: $(addprefix $(SYM_OBJ)/,basis_set_subs.o sym_spglib.o sy
 $(SYM_OBJ)/sym_ipa.o: $(SYM_OBJ)/sym_model.o
 $(SYM_OBJ)/sym_lapack.o: $(SYM_OBJ)/sym_model.o
 $(SYM_OBJ)/sym_dist.o: $(SYM_OBJ)/sym_lapack.o
+$(BUILD_DIR)/subprograms/bse_solver-tool-diel.o: $(SYM_OBJ)/sym_lapack.o
+$(BUILD_DIR)/subprograms/bse_solver-tool-diel.o $(BUILD_DIR)/subprograms/bse_solver-tool-diel-temp.o $(SYM_OBJ)/sym_dist.o: $(SYM_OBJ)/bse_elpa.o
 $(SYM_OBJ)/sym_time.o: $(SYM_OBJ)/sym_model.o $(SYM_OBJ)/sym_lapack.o
 $(SYM_OBJ)/sym_blocks.o: $(SYM_OBJ)/sym_dist.o $(SYM_OBJ)/sym_time.o $(SYM_OBJ)/sym_ipa.o $(SYM_OBJ)/bse_fastkernel.o
 $(SYM_OBJ)/sym_pg.o: $(SYM_OBJ)/sym_blocks.o $(SYM_OBJ)/sym_lapack.o $(SYM_OBJ)/bse_tables.o
